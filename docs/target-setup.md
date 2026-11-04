@@ -82,6 +82,10 @@ each key or button event. KWin reorders modifier changes around events it reads 
 wrong case, so this spacing applies however bursty the link is. A burst from a slow link therefore drains at
 about 100 key events per second.
 
+On Wi-Fi with power saving on, the link can stall for hundreds of milliseconds (the reference Target on LAN Wi-Fi:
+ping max 628 ms, average 70 ms). Held keys then get released and typing lags. Ethernet, or turning power saving
+off (`sudo iw dev <device> set power_save off`, not tried here), should avoid it.
+
 ## Undo
 
 ```sh
