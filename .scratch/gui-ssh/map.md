@@ -12,7 +12,8 @@ Label: wayfinder:map
 - **Agent-first:** the agent is the primary user; the human watches and takes over.
 - **Target for v0:** Raja's second laptop, Fedora KDE (Plasma), reached over SSH as `ssh fedora-kde`. It has Claude Code installed (`~/.local/bin/claude`) and can be prompted over SSH. Raja's own Omarchy/Hyprland machine is the client side, not the v0 target.
 - **"Browser" means a web page in Chrome** — no custom browser or native app on the viewer side.
-- **Code rules:** modular, no god files (see `AGENTS.md`). Implementation language is an open decision (see "Pick gui-ssh's implementation language").
+- **Code rules:** modular, no god files (see `AGENTS.md`). Rust daemon + TypeScript Viewer (see "Choose the prototype-v0 architecture").
+- **Build delegation:** once v0 is specced, a worker agent builds it; the driver session stays maintainer — owns context, scope, review, integration, and the real-laptop gate.
 - Grilling tickets invoke `/grilling` and `/domain-modeling`; glossary in `CONTEXT.md`, decisions in `docs/adr/`.
 - Research output: `.scratch/gui-ssh/research/NN-<slug>.md`, linked from each ticket's `## Answer`.
 - Raja's campus ISP intermittently blocks Cloudflare/Vercel (warp-cli fixes it) — don't depend on Cloudflare.
@@ -29,11 +30,11 @@ Label: wayfinder:map
 - [Give the agent SSH access to the Fedora KDE laptop](issues/11-ssh-access-to-fedora-laptop.md) — `ssh fedora-kde` works with key auth; sudo needs a password, so Raja runs sudo steps
 - [Inventory the Fedora KDE laptop's desktop stack](issues/12-inventory-fedora-laptop.md) — F43, Plasma/KWin 6.6.5 Wayland, AMD iGPU; KDE portal has RemoteDesktop+ScreenCast; krdp/krfb/libei/ydotool/freerdp installed; uinput root-only; Claude Code 2.1.318 present; sudo needs password
 - [Reaching the machine and authenticating, SSH-style](issues/04-connectivity-and-auth.md) — overlay (Tailscale/WireGuard) or SSH port-forward to a localhost-bound viewer; no public exposure for v0-scale; avoid Cloudflare Tunnel
+- [Choose the prototype-v0 architecture](issues/05-choose-prototype-architecture.md) — own Rust daemon on the live Plasma session (portal → PipeWire + EIS), JPEG/WebSocket Viewer + MCP-over-HTTP Agent surface from one capture, localhost + `ssh -L`; human input auto-takes control, Hand back returns it
 
 ## Not yet specified
 
-- Human + agent co-control details: who holds input, handoff/takeover UX, watch-only, conflicts when both act.
-- Where the agent runs: on the target (Claude on the Fedora laptop, local MCP) vs on Raja's machine (remote MCP over the tunnel) — likely settled inside the architecture ticket, may split out.
+- Takeover polish: watch-only mode, physical-keyboard input on the Target, auto hand-back (v0 is "b for now").
 - Multi-machine and "ssh host"-style addressing / CLI UX (`gui-ssh user@host`).
 - Install footprint and packaging on the target (single binary, RPM, systemd user unit).
 - Path from personal tool to open-source release / product; YouTube demo.
@@ -42,5 +43,7 @@ Label: wayfinder:map
 
 ## Out of scope
 
+- Remote Targets off the LAN (a friend's laptop) — next milestone after v0: Tailscale first, then a built-in outbound relay. See "Choose the prototype-v0 architecture".
+- Agent-own hidden desktop (`kwin_wayland --virtual`) — Raja chose the live session only (2026-11-04).
 - Windows targets — Raja: "Windows is later" (2026-11-04). Research already gathered stays in "Screen capture and input injection on Wayland/Hyprland (and Windows)".
 - [Spike: wayvnc + noVNC on a Hyprland headless output](issues/08-spike-wayvnc-hyprland-headless.md) — v0 target is Fedora KDE, and wayvnc doesn't support KDE; Hyprland targets are a later effort.
