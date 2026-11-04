@@ -1,0 +1,13 @@
+[package]
+name = "gui-ssh-control"
+description = "Takeover: who controls the Target's input, the Agent or the human"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[lints]
+workspace = true
