@@ -71,8 +71,8 @@ tracked.
 
 ## Input reliability
 
-While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears nothing from it, it
-releases held keys after 500 ms (under the Target's 600 ms repeat delay, so a stalled link cannot leave the Target
+While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears no keepalive, key, or
+button message from it (frame acks and hover do not count), it releases held keys after 500 ms (under the Target's 600 ms repeat delay, so a stalled link cannot leave the Target
 autorepeating), and held modifiers and buttons after 2 seconds, since those type nothing by themselves and a
 release mid-stall would type what follows in the wrong case. Each release logs the silence and the keys. A key the
 user is still holding when the link stalls stays released until it is pressed again. A closed connection releases everything at once, and a late release for a key already let go is dropped.

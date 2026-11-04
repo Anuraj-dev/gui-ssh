@@ -144,7 +144,6 @@ async fn read_input(mut rx: SplitStream<WebSocket>, mut human: Human, inbound: m
                         return;
                     }
                 };
-                human.heard(Instant::now());
                 let report = match serde_json::from_str::<ClientMsg>(&text) {
                     Ok(ClientMsg::Ack) => Some(Inbound::Ack),
                     Ok(msg) => match human.apply(msg) {
@@ -160,8 +159,6 @@ async fn read_input(mut rx: SplitStream<WebSocket>, mut human: Human, inbound: m
                         None
                     }
                 };
-                // Time this daemon spent applying the input is not silence from the Viewer.
-                human.heard(Instant::now());
                 if let Some(report) = report
                     && inbound.send(report).is_err()
                 {

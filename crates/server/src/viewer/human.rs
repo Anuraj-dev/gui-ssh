@@ -34,13 +34,19 @@ fn effect(msg: &ClientMsg, holds_control: bool) -> Effect {
     }
 }
 
+/// Whether this message restarts the silence timer on held input. Frame acks and hover flow during
+/// any key press, so counting them would let one arrive mid-stall and push the release past the
+/// Target's repeat delay. A press too short to need a keepalive must stay on the press's own timer.
+fn vouches_for_holds(msg: &ClientMsg) -> bool {
+    match msg {
+        ClientMsg::Keepalive | ClientMsg::Key { .. } | ClientMsg::Button { .. } => true,
+        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::Ack => false,
+    }
+}
+
 impl Human {
     pub fn new(viewer: ViewerId, input: Input, control: Control) -> Self {
         Self { viewer, input, control, held: Held::new(Instant::now()) }
-    }
-
-    pub fn heard(&mut self, now: Instant) {
-        self.held.heard(now);
     }
 
     /// When this Viewer's holds must be released if it stays silent.
@@ -71,6 +77,9 @@ impl Human {
 
     /// Applies one input message. Returns the input `id` if an event reached the desktop.
     pub fn apply(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
+        if vouches_for_holds(&msg) {
+            self.held.heard(Instant::now());
+        }
         match msg {
             ClientMsg::HandBack => {
                 self.held.clear();
@@ -222,6 +231,16 @@ mod tests {
     fn everything_applies_for_the_viewer_holding_control() {
         for msg in [wheel(), hover(), button(true), button(false), key(true), key(false)] {
             assert_eq!(effect(&msg, true), Effect::Apply, "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn only_keepalives_keys_and_buttons_restart_the_silence_timer() {
+        for msg in [ClientMsg::Keepalive, key(true), key(false), button(true), button(false)] {
+            assert!(vouches_for_holds(&msg), "{msg:?}");
+        }
+        for msg in [ClientMsg::Ack, hover(), wheel(), ClientMsg::HandBack] {
+            assert!(!vouches_for_holds(&msg), "{msg:?}");
         }
     }
 
