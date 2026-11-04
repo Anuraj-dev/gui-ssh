@@ -155,11 +155,15 @@ impl Desktop {
         }
         for keys in &combos {
             self.gate()?;
-            for &k in keys {
-                self.input.key(k, true)?;
-            }
-            for &k in keys.iter().rev() {
-                self.input.key(k, false)?;
+            let result = keys
+                .iter()
+                .try_for_each(|&k| self.input.key(k, true))
+                .and_then(|()| keys.iter().rev().try_for_each(|&k| self.input.key(k, false)));
+            if let Err(e) = result {
+                // Never leave a modifier held after a key event failed part-way through a combo:
+                // the input layer tracks exactly which keys are still down.
+                self.input.release_all();
+                return Err(e.into());
             }
             sleep(KEY_GAP).await;
         }
