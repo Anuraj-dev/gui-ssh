@@ -63,6 +63,10 @@ tools fail with "human has control"; `screenshot` and `zoom` keep working. **Han
 Agent. Moving the mouse over the Viewer without clicking does not take control. Input on the Target's own physical
 keyboard and mouse is not tracked.
 
+Known v0 limitation: the Target autorepeats any key held longer than its repeat delay. If the Viewer's
+connection stalls between a key press and its release, the key keeps repeating on the Target until the release
+arrives or the connection closes.
+
 ## Undo
 
 ```sh
