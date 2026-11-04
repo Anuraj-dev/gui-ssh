@@ -11,6 +11,7 @@ mod eis;
 mod events;
 mod keynames;
 mod layout;
+mod wire;
 
 pub use dom::dom_code_to_evdev;
 pub use eis::{Button, Input, InputError};

@@ -1,7 +1,7 @@
 //! The libei sender connection: device tracking and low-level event emission.
 
 use std::collections::BTreeSet;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -12,6 +12,18 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::{KeyStroke, Layout};
+use crate::wire::{Roundtrips, flush_all};
+
+/// How long one event may wait for room on a full socket. Its bytes stay queued after that.
+const FLUSH_BUDGET: Duration = Duration::from_secs(2);
+/// A busy compositor answers within a few frames; never hold input back longer than this.
+const ROUNDTRIP_TIMEOUT: Duration = Duration::from_millis(250);
+/// Rest after each key or button event, on top of the roundtrip, so the compositor finishes sending
+/// it to the client first. Measured on KWin 6.6: without it a burst typed wrong-case characters on
+/// every run; 0.5 ms already gave none. This keeps a wide margin for a busy compositor.
+const PRESS_GAP: Duration = Duration::from_millis(4);
+/// `ei_callback` interface version: the protocol has only ever had version 1.
+const CALLBACK_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Button {
@@ -34,8 +46,10 @@ impl Button {
 pub enum InputError {
     #[error("no active {0:?} input device (the compositor paused or removed it)")]
     NoDevice(DeviceCapability),
+    #[error("the compositor has not read input events for {FLUSH_BUDGET:?}; they stay queued in order")]
+    CompositorBusy,
     #[error("EIS connection lost: {0}")]
-    Io(#[from] rustix::io::Errno),
+    Io(rustix::io::Errno),
     #[error("no keyboard layout received from the compositor")]
     NoLayout,
 }
@@ -78,6 +92,10 @@ impl State {
 pub struct Input {
     conn: Connection,
     state: Arc<Mutex<State>>,
+    socket: Arc<OwnedFd>,
+    roundtrips: Arc<Roundtrips>,
+    /// Serializes senders, and counts the roundtrips they have issued.
+    issued: Arc<Mutex<u64>>,
 }
 
 impl Input {
@@ -85,10 +103,13 @@ impl Input {
     /// devices are usable.
     pub async fn connect(fd: OwnedFd, timeout: Duration) -> anyhow::Result<Self> {
         let state = Arc::new(Mutex::new(State::default()));
+        let roundtrips = Arc::new(Roundtrips::default());
+        let socket = Arc::new(fd.try_clone()?);
         let (ready_tx, mut ready_rx) = watch::channel(false);
         let (conn_tx, conn_rx) = tokio::sync::oneshot::channel();
         // reis' event stream is not `Send`, so it gets its own thread and single-threaded runtime.
         let thread_state = state.clone();
+        let thread_roundtrips = roundtrips.clone();
         std::thread::Builder::new().name("eis".into()).spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(rt) => rt,
@@ -97,14 +118,14 @@ impl Input {
                     return;
                 }
             };
-            runtime.block_on(crate::events::run(fd, thread_state, ready_tx, conn_tx));
+            runtime.block_on(crate::events::run(fd, thread_state, thread_roundtrips, ready_tx, conn_tx));
         })?;
         let conn = conn_rx.await.map_err(|_| anyhow::anyhow!("EIS thread exited during setup"))??;
         tokio::time::timeout(timeout, ready_rx.wait_for(|r| *r))
             .await
             .map_err(|_| anyhow::anyhow!("EIS devices not ready within {timeout:?}"))?
             .map_err(|_| anyhow::anyhow!("EIS connection closed during setup"))?;
-        Ok(Self { conn, state })
+        Ok(Self { conn, state, socket, roundtrips, issued: Arc::default() })
     }
 
     /// Screen area covered by the absolute pointer, in compositor logical coordinates.
@@ -200,12 +221,29 @@ impl Input {
         }
     }
 
+    /// Sends one event and waits for the compositor to read it (see [`crate::wire`]). This blocks
+    /// the calling thread, normally for about a millisecond.
     fn emit(&self, cap: DeviceCapability, send: impl FnOnce(&mut State, &Device)) -> Result<(), InputError> {
-        let mut state = lock(&self.state);
-        let device = state.device(cap)?.clone();
-        send(&mut state, &device);
-        device.device().frame(self.conn.serial(), now_us());
-        self.conn.flush()?;
+        let mut issued = self.issued.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut state = lock(&self.state);
+            let device = state.device(cap)?.clone();
+            send(&mut state, &device);
+            device.device().frame(self.conn.serial(), now_us());
+        }
+        // The reply only proves ordering, so its callback object needs no handler of its own.
+        let _ = self.conn.connection().sync(CALLBACK_VERSION);
+        *issued += 1;
+        flush_all(self.socket.as_fd(), FLUSH_BUDGET, || self.conn.flush()).map_err(|e| match e {
+            rustix::io::Errno::AGAIN => InputError::CompositorBusy,
+            e => InputError::Io(e),
+        })?;
+        if !self.roundtrips.wait(*issued, ROUNDTRIP_TIMEOUT) {
+            tracing::debug!("compositor slow to acknowledge an input event");
+        }
+        if matches!(cap, DeviceCapability::Keyboard | DeviceCapability::Button) {
+            std::thread::sleep(PRESS_GAP);
+        }
         Ok(())
     }
 }

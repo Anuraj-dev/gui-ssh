@@ -28,7 +28,7 @@ ashpd = { version = "0.13", default-features = false, features = ["tokio", "remo
 pipewire = "0.10"
 reis = { version = "0.7", features = ["tokio"] }
 xkbcommon = { version = "0.9", default-features = false }
-rustix = { version = "1", features = ["time"] }
+rustix = { version = "1", features = ["event", "time"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 fast_image_resize = "6"
 rmcp = { version = "3.8", features = ["server", "macros", "transport-streamable-http-server"] }

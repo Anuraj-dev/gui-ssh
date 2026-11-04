@@ -7,38 +7,75 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
+use reis::PendingRequestResult;
 use reis::ei;
-use reis::event::{Connection, Device, DeviceCapability, EiEvent};
+use reis::event::{Connection, Device, DeviceCapability, EiEvent, EiEventConverter};
+use reis::tokio::{EiEventStream, ei_handshake};
+use std::time::Duration;
 use tokio::sync::watch;
 
 use crate::eis::{State, Tracked, lock};
 use crate::layout::Layout;
+use crate::wire::Roundtrips;
+
+/// Bytes still queued after a sender gave up on a full socket go out on this tick, so a final key
+/// release can never sit unsent while nothing else is happening.
+const FLUSH_TICK: Duration = Duration::from_millis(100);
 
 pub(crate) async fn run(
     fd: OwnedFd,
     state: Arc<Mutex<State>>,
+    roundtrips: Arc<Roundtrips>,
     ready: watch::Sender<bool>,
     conn_tx: tokio::sync::oneshot::Sender<anyhow::Result<Connection>>,
 ) {
     let handshake = async {
         let context = ei::Context::new(UnixStream::from(fd))?;
-        Ok::<_, anyhow::Error>(context.handshake_tokio("gui-ssh", ei::handshake::ContextType::Sender).await?)
+        let mut stream = EiEventStream::new(context.clone())?;
+        let resp = ei_handshake(&mut stream, "gui-ssh", ei::handshake::ContextType::Sender).await?;
+        Ok::<_, anyhow::Error>((stream, EiEventConverter::new(&context, resp)))
     };
-    let (conn, mut events) = match handshake.await {
+    let (mut stream, mut converter) = match handshake.await {
         Ok(pair) => pair,
         Err(e) => {
             let _ = conn_tx.send(Err(e));
             return;
         }
     };
+    let conn = converter.connection().clone();
     let _ = conn_tx.send(Ok(conn.clone()));
-    while let Some(event) = events.next().await {
-        match event {
-            Ok(event) => handle_event(&conn, &state, event),
-            Err(e) => {
-                tracing::error!("EIS event error: {e}");
+    let mut flush_tick = tokio::time::interval(FLUSH_TICK);
+    loop {
+        let item = tokio::select! {
+            item = stream.next() => item,
+            _ = flush_tick.tick() => {
+                let _ = conn.flush();
+                continue;
+            }
+        };
+        let event = match item {
+            Some(Ok(PendingRequestResult::Request(event))) => event,
+            Some(Ok(PendingRequestResult::InvalidObject(_))) => continue,
+            Some(Ok(PendingRequestResult::ParseError(e))) => {
+                tracing::error!("EIS parse error: {e}");
                 break;
             }
+            Some(Err(e)) => {
+                tracing::error!("EIS read error: {e}");
+                break;
+            }
+            None => break,
+        };
+        if matches!(event, ei::Event::Callback(_, ei::callback::Event::Done { .. })) {
+            roundtrips.finished();
+            continue;
+        }
+        if let Err(e) = converter.handle_event(event) {
+            tracing::error!("EIS event error: {e}");
+            break;
+        }
+        while let Some(event) = converter.next_event() {
+            handle_event(&conn, &state, event);
         }
         let _ = conn.flush();
         ready.send_replace(lock(&state).ready());
