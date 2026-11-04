@@ -26,6 +26,7 @@ Label: wayfinder:map
 - [Could trycua/cua be gui-ssh's base instead of building one?](issues/07-evaluate-cua-as-base.md) — no; only Cua Driver (MIT MCP, local stdio) is a candidate for the agent layer; Spaces is FSL, app-only, unvalidated on Hyprland
 - [Screen capture and input on Fedora KDE Plasma 6](issues/09-kde-plasma-capture-and-input.md) — live session = portal (PipeWire+EIS) or KRdp→Guacamole, both with consent-dialog friction; agent-own `kwin_wayland --virtual` desktop is prompt-free but screenshot-only
 - [Pick gui-ssh's implementation language](issues/10-implementation-language.md) — viewer is TS regardless; daemon choice is Rust (only typed Wayland/portal/libei stack, 0.x churn) vs TS shelling out to existing tools; MCP SDKs equal; no WebRTC needed for v0
+- [Give the agent SSH access to the Fedora KDE laptop](issues/11-ssh-access-to-fedora-laptop.md) — `ssh fedora-kde` works with key auth; sudo needs a password, so Raja runs sudo steps
 - [Inventory the Fedora KDE laptop's desktop stack](issues/12-inventory-fedora-laptop.md) — F43, Plasma/KWin 6.6.5 Wayland, AMD iGPU; KDE portal has RemoteDesktop+ScreenCast; krdp/krfb/libei/ydotool/freerdp installed; uinput root-only; Claude Code 2.1.318 present; sudo needs password
 - [Reaching the machine and authenticating, SSH-style](issues/04-connectivity-and-auth.md) — overlay (Tailscale/WireGuard) or SSH port-forward to a localhost-bound viewer; no public exposure for v0-scale; avoid Cloudflare Tunnel
 
