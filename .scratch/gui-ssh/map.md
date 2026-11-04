@@ -32,6 +32,7 @@ Label: wayfinder:map
 - [Reaching the machine and authenticating, SSH-style](issues/04-connectivity-and-auth.md) — overlay (Tailscale/WireGuard) or SSH port-forward to a localhost-bound viewer; no public exposure for v0-scale; avoid Cloudflare Tunnel
 - [Choose the prototype-v0 architecture](issues/05-choose-prototype-architecture.md) — own Rust daemon on the live Plasma session (portal → PipeWire + EIS), JPEG/WebSocket Viewer + MCP-over-HTTP Agent surface from one capture, localhost + `ssh -L`; human input auto-takes control, Hand back returns it
 - [Spec prototype v0: scope, demo, and success test](issues/06-prototype-v0-spec.md) — demo: Claude Code drives Konsole + Firefox over MCP, Raja takes over midway and hands back; pass = no consent dialog, live Viewer, MCP-only demo, takeover works, localhost-only, tests/clippy clean
+- [Build prototype v0](issues/13-build-prototype-v0.md) — built and merged (PR #4); the spec's success test passed on the Fedora laptop, with per-Viewer control labels and byte-exact typing
 
 ## Not yet specified
 
@@ -41,6 +42,7 @@ Label: wayfinder:map
 - Path from personal tool to open-source release / product; YouTube demo.
 - Session recording / audit log of agent actions.
 - Rename (gui-ssh is a working name).
+- Hardening after v0: input emission blocks a tokio worker for up to 2 s while the compositor is busy (move it to a dedicated input thread); the dropped Space Raja once saw in Google's search box was never reproduced; Viewer auth when more than one person can reach the tunnel.
 
 ## Out of scope
 
