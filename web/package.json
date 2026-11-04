@@ -1,0 +1,13 @@
+{
+  "name": "gui-ssh-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p . && cp index.html style.css dist/",
+    "check": "tsc -p . --noEmit",
+    "test": "npm run build && node --test test/"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

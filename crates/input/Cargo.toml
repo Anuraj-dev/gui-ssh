@@ -1,0 +1,20 @@
+[package]
+name = "gui-ssh-input"
+description = "Input emulation on the live desktop through libei (EIS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+futures-util.workspace = true
+gui-ssh-geometry.workspace = true
+reis.workspace = true
+rustix.workspace = true
+tokio = { workspace = true, features = ["sync", "time", "rt", "net"] }
+tracing.workspace = true
+xkbcommon.workspace = true
+
+[lints]
+workspace = true

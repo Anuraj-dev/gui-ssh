@@ -1,0 +1,15 @@
+[package]
+name = "gui-ssh-portal"
+description = "One xdg-desktop-portal RemoteDesktop+ScreenCast session: PipeWire node + EIS socket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ashpd.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

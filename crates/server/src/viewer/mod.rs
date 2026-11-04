@@ -1,0 +1,194 @@
+//! The Viewer's WebSocket: live JPEG frames out (paced by acks), human input and Hand back in.
+//! Input is read by its own task, so a frame stuck on a slow link never delays input or the
+//! release of held keys.
+
+mod held;
+mod human;
+mod protocol;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use futures_util::stream::SplitStream;
+use futures_util::{SinkExt, StreamExt};
+use gui_ssh_capture::{Frame, Frames};
+use gui_ssh_control::{Control, Controller, ViewerId};
+use gui_ssh_input::Input;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until};
+
+use human::Human;
+use protocol::{ClientMsg, ServerMsg};
+
+/// At most this many frames per second per Viewer; acks slow it further on a slow link.
+const MAX_FPS: u64 = 20;
+const QUALITY: u8 = 75;
+
+static NEXT_VIEWER: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone)]
+pub struct Hub {
+    pub frames: Frames,
+    pub input: Input,
+    pub control: Control,
+}
+
+pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(hub): State<Hub>) -> Response {
+    // Only the Viewer page itself may drive the desktop (see `guard`).
+    if !crate::guard::is_viewer_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
+    }
+    ws.on_upgrade(move |socket| async move {
+        if let Err(e) = serve(socket, hub).await {
+            tracing::info!("viewer disconnected: {e:#}");
+        }
+    })
+}
+
+/// What the input task tells the frame loop.
+enum Inbound {
+    Ack,
+    /// Input `id` was applied while `seq` was the newest frame: the next newer frame reports it.
+    Applied { id: u64, seq: u64 },
+}
+
+/// Stops the input task, which lets go of anything it holds, however the frame loop ends.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
+    let viewer: ViewerId = NEXT_VIEWER.fetch_add(1, Ordering::Relaxed);
+    tracing::info!(viewer, "viewer connected");
+    let (mut tx, rx) = socket.split();
+    let mut frames = hub.frames.clone();
+    let mut control = hub.control.subscribe();
+    let interval = Duration::from_millis(1000 / MAX_FPS);
+
+    let (inbound_tx, mut inbound) = mpsc::unbounded_channel();
+    let human = Human::new(viewer, hub.input.clone(), hub.control.clone());
+    let _input_task = AbortOnDrop(tokio::spawn(read_input(rx, human, inbound_tx, frames.clone())));
+
+    let initial = control_msg(*control.borrow_and_update(), viewer);
+    send(&mut tx, &initial).await?;
+    let mut dirty = true; // a frame newer than the last one sent may exist
+    let mut awaiting_ack = false;
+    let mut next_send = Instant::now();
+    let mut pending: Option<(u64, u64)> = None;
+
+    loop {
+        tokio::select! {
+            msg = inbound.recv() => match msg {
+                Some(Inbound::Ack) => awaiting_ack = false,
+                Some(Inbound::Applied { id, seq }) => pending = Some((id, seq)),
+                None => break,
+            },
+            changed = frames.changed(), if !dirty => {
+                if changed.is_err() {
+                    anyhow::bail!("capture stopped");
+                }
+                dirty = true;
+            }
+            changed = control.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let msg = control_msg(*control.borrow_and_update(), viewer);
+                send(&mut tx, &msg).await?;
+            }
+            () = sleep_until(next_send), if dirty && !awaiting_ack => {
+                dirty = false;
+                let Some(frame) = frames.borrow_and_update().clone() else { continue };
+                let after_input = match pending {
+                    Some((id, seq)) if frame.seq > seq => pending.take().map(|_| id),
+                    _ => None,
+                };
+                let jpeg = encode(frame.clone()).await?;
+                let header = ServerMsg::Frame { seq: frame.seq, width: frame.size.width, height: frame.size.height, after_input };
+                send(&mut tx, &header).await?;
+                tx.send(Message::Binary(jpeg.into())).await?;
+                awaiting_ack = true;
+                next_send = Instant::now() + interval;
+            }
+        }
+    }
+    tracing::info!(viewer, "viewer closed");
+    Ok(())
+}
+
+/// Applies this Viewer's input until its socket ends, and lets go of held input if it goes silent.
+/// Dropping `human` releases whatever is still held.
+async fn read_input(mut rx: SplitStream<WebSocket>, mut human: Human, inbound: mpsc::UnboundedSender<Inbound>, frames: Frames) {
+    loop {
+        let deadline = human.release_deadline();
+        tokio::select! {
+            // Input already received beats the deadline: the Viewer was not silent.
+            biased;
+            msg = rx.next() => {
+                let text = match msg {
+                    Some(Ok(Message::Text(text))) => text,
+                    Some(Ok(Message::Close(_))) | None => return,
+                    Some(Ok(_)) => continue,
+                    Some(Err(e)) => {
+                        tracing::info!("viewer connection failed: {e}");
+                        return;
+                    }
+                };
+                let report = match serde_json::from_str::<ClientMsg>(&text) {
+                    Ok(ClientMsg::Ack) => Some(Inbound::Ack),
+                    Ok(msg) => match human.apply(msg) {
+                        Ok(Some(id)) => Some(Inbound::Applied { id, seq: latest_seq(&frames) }),
+                        Ok(None) => None,
+                        Err(e) => {
+                            tracing::warn!("viewer input failed: {e}");
+                            None
+                        }
+                    },
+                    Err(e) => {
+                        tracing::warn!("bad viewer message {text:?}: {e}");
+                        None
+                    }
+                };
+                if let Some(report) = report
+                    && inbound.send(report).is_err()
+                {
+                    return;
+                }
+            }
+            () = async { sleep_until(deadline.unwrap_or_else(Instant::now)).await }, if deadline.is_some() => {
+                human.release_expired(Instant::now());
+            }
+        }
+    }
+}
+
+fn control_msg(controller: Controller, viewer: ViewerId) -> ServerMsg {
+    ServerMsg::Control { holder: controller.seen_by(viewer).into() }
+}
+
+fn latest_seq(frames: &Frames) -> u64 {
+    frames.borrow().as_ref().map_or(0, |f| f.seq)
+}
+
+async fn encode(frame: Arc<Frame>) -> anyhow::Result<Vec<u8>> {
+    tokio::task::spawn_blocking(move || frame.jpeg(None, frame.size, QUALITY)).await?
+}
+
+async fn send<S>(tx: &mut S, msg: &ServerMsg) -> anyhow::Result<()>
+where
+    S: SinkExt<Message> + Unpin,
+    S::Error: std::error::Error + Send + Sync + 'static,
+{
+    tx.send(Message::Text(serde_json::to_string(msg)?.into())).await?;
+    Ok(())
+}
