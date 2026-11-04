@@ -1,0 +1,23 @@
+[package]
+name = "gui-ssh"
+description = "gui-ssh daemon: drive and watch a live Linux desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "gui-ssh"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+gui-ssh-geometry.workspace = true
+gui-ssh-portal.workspace = true
+gui-ssh-capture.workspace = true
+
+[lints]
+workspace = true

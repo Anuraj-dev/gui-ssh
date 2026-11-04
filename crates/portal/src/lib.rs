@@ -23,9 +23,13 @@ pub const APP_ID: &str = "dev.anuraj.GuiSsh";
 /// How long `Start` may wait (covers a consent dialog someone has to click).
 pub const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// A started session. Dropping it ends the portal session when the process exits; call
-/// [`Portal::close`] to end it earlier.
+/// A started session. It ends when the process exits; call [`Portal::close`] to end it earlier.
 pub struct Portal {
+    session: Session<RemoteDesktop>,
+}
+
+/// What the session grants: one screen stream and one input socket.
+pub struct Granted {
     /// PipeWire remote that can see only this session's stream.
     pub pipewire_fd: OwnedFd,
     /// PipeWire node of the shared monitor.
@@ -34,11 +38,10 @@ pub struct Portal {
     pub stream_size: Option<(i32, i32)>,
     /// Socket for libei input emulation.
     pub eis_fd: OwnedFd,
-    session: Session<RemoteDesktop>,
 }
 
 impl Portal {
-    pub async fn open() -> Result<Self> {
+    pub async fn open() -> Result<(Self, Granted)> {
         // Must precede every other portal call on this connection: the portal caches the
         // caller's app id on first contact.
         let app_id = ashpd::AppID::try_from(APP_ID).map_err(|e| anyhow!("app id: {e}"))?;
@@ -100,13 +103,13 @@ impl Portal {
             .context("connect to EIS")?;
 
         tracing::info!(node = stream.pipe_wire_node_id(), size = ?stream.size(), "portal session started");
-        Ok(Self {
+        let granted = Granted {
             pipewire_fd,
             node_id: stream.pipe_wire_node_id(),
             stream_size: stream.size(),
             eis_fd,
-            session,
-        })
+        };
+        Ok((Self { session }, granted))
     }
 
     pub async fn close(self) -> Result<()> {
