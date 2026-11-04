@@ -24,6 +24,7 @@ Label: wayfinder:map
 - [How coding agents should see and act on a remote desktop](issues/02-agent-control-interface.md) — one shared VNC display, human via noVNC, agent via a custom MCP server mirroring Anthropic's computer-use actions; gui-ssh owns coordinate scaling
 - [Screen capture and input injection on Wayland/Hyprland (and Windows)](issues/03-wayland-and-windows-capture.md) — Hyprland has no RemoteDesktop portal; prompt-free route is wlroots screencopy + virtual input (wayvnc) or uinput; headless outputs can give the agent its own screen; Windows is a separate backend
 - [Could trycua/cua be gui-ssh's base instead of building one?](issues/07-evaluate-cua-as-base.md) — no; only Cua Driver (MIT MCP, local stdio) is a candidate for the agent layer; Spaces is FSL, app-only, unvalidated on Hyprland
+- [Screen capture and input on Fedora KDE Plasma 6](issues/09-kde-plasma-capture-and-input.md) — live session = portal (PipeWire+EIS) or KRdp→Guacamole, both with consent-dialog friction; agent-own `kwin_wayland --virtual` desktop is prompt-free but screenshot-only
 - [Pick gui-ssh's implementation language](issues/10-implementation-language.md) — viewer is TS regardless; daemon choice is Rust (only typed Wayland/portal/libei stack, 0.x churn) vs TS shelling out to existing tools; MCP SDKs equal; no WebRTC needed for v0
 - [Reaching the machine and authenticating, SSH-style](issues/04-connectivity-and-auth.md) — overlay (Tailscale/WireGuard) or SSH port-forward to a localhost-bound viewer; no public exposure for v0-scale; avoid Cloudflare Tunnel
 
