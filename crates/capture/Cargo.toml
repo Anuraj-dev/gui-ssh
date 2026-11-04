@@ -1,0 +1,18 @@
+[package]
+name = "gui-ssh-capture"
+description = "PipeWire screen frames, scaling, and JPEG encoding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gui-ssh-geometry.workspace = true
+pipewire.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+jpeg-encoder.workspace = true
+fast_image_resize.workspace = true
+
+[lints]
+workspace = true
