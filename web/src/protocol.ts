@@ -7,8 +7,14 @@ export type InputMsg =
   | { type: "wheel"; dx: number; dy: number; x: number; y: number; id: number }
   | { type: "key"; code: string; down: boolean; id: number };
 
-export type ClientMsg = InputMsg | { type: "hand_back" } | { type: "ack" };
+/** Sent while keys or buttons are held, so the daemon can tell a held key from a dead link. */
+export type KeepaliveMsg = { type: "keepalive" };
+
+export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "ack" };
+
+/** Who is driving, from this Viewer's point of view. */
+export type Holder = "agent" | "you" | "other_viewer";
 
 export type ServerMsg =
-  | { type: "control"; human: boolean }
+  | { type: "control"; holder: Holder }
   | { type: "frame"; seq: number; width: number; height: number; after_input?: number };

@@ -33,7 +33,8 @@ header {
   border-radius: 50%;
   background: var(--agent);
 }
-.driver[data-human="true"]::before { background: var(--human); }
+.driver[data-holder="you"]::before,
+.driver[data-holder="other_viewer"]::before { background: var(--human); }
 .driver[data-offline="true"]::before { background: var(--muted); }
 /* Impossible to miss while the human holds control: the agent is paused until Hand back. */
 .takeover {
@@ -81,4 +82,5 @@ canvas {
   cursor: crosshair;
 }
 canvas:focus-visible { outline: 1px solid var(--agent); }
-body[data-human="true"] canvas { outline: 3px solid var(--human); }
+body[data-holder="you"] canvas,
+body[data-holder="other_viewer"] canvas { outline: 3px solid var(--human); }

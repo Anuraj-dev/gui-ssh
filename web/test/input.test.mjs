@@ -11,8 +11,12 @@ function key(type, code, repeat = false) {
 }
 
 beforeEach(() => {
-  mock.timers.enable({ apis: ["setTimeout"] });
-  canvas = new EventTarget();
+  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  canvas = Object.assign(new EventTarget(), {
+    focus() {},
+    setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+  });
   sent = [];
   handBacks = 0;
   captureInput(canvas, (msg) => sent.push(msg), () => handBacks++);
@@ -60,4 +64,40 @@ test("other keys are forwarded immediately", () => {
   key("keyup", "KeyA");
   assert.deepEqual(sent.map((m) => [m.code, m.down]), [["KeyA", true], ["KeyA", false]]);
   assert.equal(handBacks, 0);
+});
+
+function keepalives() {
+  return sent.filter((m) => m.type === "keepalive").length;
+}
+
+function pointer(type, button = 0) {
+  canvas.dispatchEvent(Object.assign(new Event(type), { button, pointerId: 1, clientX: 5, clientY: 5 }));
+}
+
+test("a keepalive runs only while a key is held", () => {
+  key("keydown", "KeyA");
+  mock.timers.tick(450);
+  assert.equal(keepalives(), 3);
+  key("keyup", "KeyA");
+  mock.timers.tick(1000);
+  assert.equal(keepalives(), 3);
+});
+
+test("a keepalive runs while a button is held, and pointercancel releases the button", () => {
+  pointer("pointerdown");
+  mock.timers.tick(150);
+  assert.equal(keepalives(), 1);
+  pointer("pointercancel");
+  assert.deepEqual(sent.filter((m) => m.type === "button").map((m) => m.down), [true, false]);
+  mock.timers.tick(1000);
+  assert.equal(keepalives(), 1);
+});
+
+test("losing focus releases held keys and buttons and stops the keepalive", () => {
+  key("keydown", "ShiftLeft");
+  pointer("pointerdown");
+  canvas.dispatchEvent(new Event("blur"));
+  assert.deepEqual(sent.map((m) => [m.code ?? m.button, m.down]), [["ShiftLeft", true], [0, true], ["ShiftLeft", false], [0, false]]);
+  mock.timers.tick(1000);
+  assert.equal(keepalives(), 0);
 });

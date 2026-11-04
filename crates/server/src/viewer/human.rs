@@ -1,29 +1,33 @@
-//! Human input from the Viewer, including takeover: only a pointer button or key press takes
-//! control from the Agent. Hover, wheel, and releases are applied only while the human already
-//! has control, so scrolling past the Viewer cannot take over by accident.
+//! Human input from one Viewer connection, including takeover: only a pointer button or key press
+//! takes control, from the Agent or from another Viewer. Hover, wheel, and releases are applied
+//! only by the Viewer that holds control, so scrolling past a Viewer cannot take over by accident.
 
-use gui_ssh_control::{Control, Controller};
+use gui_ssh_control::{Control, Holder, ViewerId};
 use gui_ssh_input::{Button, Input, InputError, dom_code_to_evdev};
+use tokio::time::Instant;
 
+use super::held::{Held, Letting};
 use super::protocol::ClientMsg;
 
 pub struct Human {
-    pub input: Input,
-    pub control: Control,
+    viewer: ViewerId,
+    input: Input,
+    control: Control,
+    held: Held,
 }
 
-/// What one Viewer input message may do, given who holds control.
+/// What one Viewer input message may do, given whether this Viewer holds control.
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
     Ignore,
     Apply,
-    /// Take control from the Agent, then apply.
+    /// Take control, then apply.
     Take,
 }
 
-fn effect(msg: &ClientMsg, human_has_control: bool) -> Effect {
+fn effect(msg: &ClientMsg, holds_control: bool) -> Effect {
     let presses = matches!(msg, ClientMsg::Button { down: true, .. } | ClientMsg::Key { down: true, .. });
-    match (human_has_control, presses) {
+    match (holds_control, presses) {
         (true, _) => Effect::Apply,
         (false, true) => Effect::Take,
         (false, false) => Effect::Ignore,
@@ -31,20 +35,61 @@ fn effect(msg: &ClientMsg, human_has_control: bool) -> Effect {
 }
 
 impl Human {
+    pub fn new(viewer: ViewerId, input: Input, control: Control) -> Self {
+        Self { viewer, input, control, held: Held::new(Instant::now()) }
+    }
+
+    pub fn heard(&mut self, now: Instant) {
+        self.held.heard(now);
+    }
+
+    /// When this Viewer's holds must be released if it stays silent.
+    pub fn release_deadline(&self) -> Option<Instant> {
+        self.held.deadline()
+    }
+
+    /// Lets go of holds that outlasted this Viewer's silence, and logs what it let go of.
+    pub fn release_expired(&mut self, now: Instant) {
+        let silent_ms = self.held.silence(now).as_millis();
+        let letting = self.held.take_expired(now);
+        tracing::info!(viewer = self.viewer, silent_ms, keys = ?letting.keys, buttons = ?letting.buttons, "viewer went silent while holding input; released it");
+        self.release(letting);
+    }
+
+    /// A Viewer that lost control has nothing left to release: the takeover released it, and the
+    /// same key may be held by the new holder by now.
+    fn release(&self, letting: Letting) {
+        if self.holds_control() {
+            for &button in &letting.buttons {
+                let _ = self.input.button(button, false);
+            }
+            for &key in &letting.keys {
+                let _ = self.input.key(key, false);
+            }
+        }
+    }
+
     /// Applies one input message. Returns the input `id` if an event reached the desktop.
-    pub fn apply(&self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
+    pub fn apply(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
         match msg {
             ClientMsg::HandBack => {
-                self.input.release_all();
-                if self.control.hand_back() {
-                    tracing::info!("human handed control back to the Agent");
+                self.held.clear();
+                // While the Agent drives, a stray Hand back must not let go of the keys it holds.
+                if self.control.check_agent().is_err() {
+                    self.input.release_all();
+                    self.control.hand_back();
+                    tracing::info!(viewer = self.viewer, "human handed control back to the Agent");
                 }
                 return Ok(None);
             }
-            ClientMsg::Ack => return Ok(None),
+            ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
             _ => {}
         }
-        match effect(&msg, self.control.current() == Controller::Human) {
+        let holds_control = self.holds_control();
+        if !holds_control {
+            self.held.clear();
+        }
+        match effect(&msg, holds_control) {
             Effect::Ignore => return Ok(None),
             Effect::Apply => {}
             Effect::Take => {
@@ -52,16 +97,20 @@ impl Human {
                 if !deliverable(&msg) {
                     return Ok(None);
                 }
-                if self.control.human_input() {
+                if self.control.human_input(self.viewer) {
                     self.input.release_all();
-                    tracing::info!(cause = ?msg, "human took control in the Viewer");
+                    tracing::info!(viewer = self.viewer, cause = ?msg, "human took control in the Viewer");
                 }
             }
         }
         self.send(msg)
     }
 
-    fn send(&self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
+    fn holds_control(&self) -> bool {
+        self.control.current().seen_by(self.viewer) == Holder::You
+    }
+
+    fn send(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
         let id = match msg {
             ClientMsg::Move { x, y, id } => {
                 self.move_to(x, y)?;
@@ -69,8 +118,15 @@ impl Human {
             }
             ClientMsg::Button { button, down, x, y, id } => {
                 let Some(button) = to_button(button) else { return Ok(None) };
+                // A release for a hold already let go (stalled link) must not reach the Target.
+                if !down && !self.held.buttons.remove(&button) {
+                    return Ok(None);
+                }
                 self.move_to(x, y)?;
                 self.input.button(button, down)?;
+                if down {
+                    self.held.buttons.insert(button);
+                }
                 id
             }
             ClientMsg::Wheel { dx, dy, x, y, id } => {
@@ -83,10 +139,16 @@ impl Human {
                     tracing::debug!(code, "unmapped Viewer key");
                     return Ok(None);
                 };
+                if !down && !self.held.keys.remove(&evdev) {
+                    return Ok(None);
+                }
                 self.input.key(evdev, down)?;
+                if down {
+                    self.held.keys.insert(evdev);
+                }
                 id
             }
-            ClientMsg::HandBack | ClientMsg::Ack => return Ok(None),
+            ClientMsg::HandBack | ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
         };
         Ok(Some(id))
     }
@@ -98,6 +160,14 @@ impl Human {
             self.input.move_to(x, y)?;
         }
         Ok(())
+    }
+}
+
+/// Every way out of a connection, including an abrupt reset, lets go of what it holds.
+impl Drop for Human {
+    fn drop(&mut self) {
+        let letting = self.held.take_all();
+        self.release(letting);
     }
 }
 
@@ -136,20 +206,20 @@ mod tests {
     }
 
     #[test]
-    fn only_presses_take_control_from_the_agent() {
+    fn only_presses_take_control_when_this_viewer_does_not_hold_it() {
         assert_eq!(effect(&button(true), false), Effect::Take);
         assert_eq!(effect(&key(true), false), Effect::Take);
     }
 
     #[test]
-    fn wheel_hover_and_releases_are_dropped_while_the_agent_drives() {
+    fn wheel_hover_and_releases_are_dropped_unless_this_viewer_holds_control() {
         for msg in [wheel(), hover(), button(false), key(false)] {
             assert_eq!(effect(&msg, false), Effect::Ignore, "{msg:?}");
         }
     }
 
     #[test]
-    fn everything_applies_once_the_human_has_control() {
+    fn everything_applies_for_the_viewer_holding_control() {
         for msg in [wheel(), hover(), button(true), button(false), key(true), key(false)] {
             assert_eq!(effect(&msg, true), Effect::Apply, "{msg:?}");
         }

@@ -1,22 +1,37 @@
 // Captures human input on the screen canvas. Pointer down and key down take control (the daemon
-// decides); hover and wheel are sent but only applied while the human already has control.
+// decides); hover and wheel are sent but only applied while this Viewer holds control.
 // Holding Esc for HAND_BACK_HOLD_MS hands control back and never reaches the Target.
+// While anything is held a keepalive runs, so the daemon can let go if this page goes silent.
 
-import type { InputMsg } from "./protocol.js";
+import type { InputMsg, KeepaliveMsg } from "./protocol.js";
 
 /** Browser wheel pixels per notch (Chrome reports ±100 for one mouse-wheel step). */
 const PIXELS_PER_DETENT = 100;
 const LINE_PIXELS = 40;
 const HAND_BACK_HOLD_MS = 1000;
+/** Well inside the daemon's silence limit (crates/server/src/viewer/held.rs). */
+const KEEPALIVE_MS = 150;
 
 export function captureInput(
   canvas: HTMLCanvasElement,
-  send: (msg: InputMsg) => void,
+  send: (msg: InputMsg | KeepaliveMsg) => void,
   handBack: () => void,
 ): void {
   let id = 0;
   const next = () => ++id;
   const held = new Set<string>();
+  const heldButtons = new Set<number>();
+  let lastPoint = { x: 0, y: 0 };
+  let keepalive: ReturnType<typeof setInterval> | undefined;
+  const updateKeepalive = () => {
+    const holding = held.size > 0 || heldButtons.size > 0;
+    if (holding && keepalive === undefined) {
+      keepalive = setInterval(() => send({ type: "keepalive" }), KEEPALIVE_MS);
+    } else if (!holding && keepalive !== undefined) {
+      clearInterval(keepalive);
+      keepalive = undefined;
+    }
+  };
   let wheelX = 0;
   let wheelY = 0;
   // Esc is held back until release: a tap is forwarded as Esc, a long hold hands back instead.
@@ -24,7 +39,8 @@ export function captureInput(
 
   const point = (e: MouseEvent) => {
     const r = canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    lastPoint = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    return lastPoint;
   };
 
   canvas.addEventListener("pointermove", (e) => {
@@ -33,12 +49,18 @@ export function captureInput(
   canvas.addEventListener("pointerdown", (e) => {
     canvas.focus();
     canvas.setPointerCapture(e.pointerId);
+    heldButtons.add(e.button);
+    updateKeepalive();
     send({ type: "button", button: e.button, down: true, ...point(e), id: next() });
     e.preventDefault();
   });
-  canvas.addEventListener("pointerup", (e) => {
+  const releaseButton = (e: PointerEvent) => {
+    if (!heldButtons.delete(e.button)) return;
+    updateKeepalive();
     send({ type: "button", button: e.button, down: false, ...point(e), id: next() });
-  });
+  };
+  canvas.addEventListener("pointerup", releaseButton);
+  canvas.addEventListener("pointercancel", releaseButton);
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   canvas.addEventListener("wheel", (e) => {
@@ -67,6 +89,7 @@ export function captureInput(
       return;
     }
     held.add(e.code);
+    updateKeepalive();
     send({ type: "key", code: e.code, down: true, id: next() });
   });
   canvas.addEventListener("keyup", (e) => {
@@ -82,13 +105,17 @@ export function captureInput(
       return;
     }
     held.delete(e.code);
+    updateKeepalive();
     send({ type: "key", code: e.code, down: false, id: next() });
   });
-  // Keys released while the page lacked focus would otherwise stay held on the Target.
+  // Input released while the page lacked focus would otherwise stay held on the Target.
   canvas.addEventListener("blur", () => {
     clearTimeout(escTimer);
     escTimer = undefined;
     for (const code of held) send({ type: "key", code, down: false, id: next() });
     held.clear();
+    for (const button of heldButtons) send({ type: "button", button, down: false, ...lastPoint, id: next() });
+    heldButtons.clear();
+    updateKeepalive();
   });
 }

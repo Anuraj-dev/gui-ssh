@@ -1,14 +1,36 @@
-//! Takeover state. The human's first input in the Viewer takes control; while the human holds
-//! it, Agent input is refused (screenshots still work) until the human presses Hand back.
+//! Takeover state. A press in any Viewer takes control; while a human holds it, Agent input is
+//! refused (screenshots still work) until someone presses Hand back. Control stays with the human
+//! when the holder's Viewer closes, so nothing resumes unattended; any other Viewer can release it.
 //! Physical input on the Target is not tracked.
 
 use thiserror::Error;
 use tokio::sync::watch;
 
+/// One Viewer connection. A reloaded tab is a new Viewer.
+pub type ViewerId = u64;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Controller {
     Agent,
-    Human,
+    Human { viewer: ViewerId },
+}
+
+/// Who is driving, as one Viewer should show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    Agent,
+    You,
+    OtherViewer,
+}
+
+impl Controller {
+    pub fn seen_by(self, viewer: ViewerId) -> Holder {
+        match self {
+            Self::Agent => Holder::Agent,
+            Self::Human { viewer: holder } if holder == viewer => Holder::You,
+            Self::Human { .. } => Holder::OtherViewer,
+        }
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -36,21 +58,23 @@ impl Control {
         *self.state.borrow()
     }
 
-    /// Records human input from the Viewer. Returns true if this input took control.
-    pub fn human_input(&self) -> bool {
-        self.state.send_if_modified(|c| std::mem::replace(c, Controller::Human) == Controller::Agent)
+    /// A press in `viewer` takes control, from the Agent or from another Viewer. Returns true if
+    /// the holder changed.
+    pub fn human_input(&self, viewer: ViewerId) -> bool {
+        let holder = Controller::Human { viewer };
+        self.state.send_if_modified(|c| std::mem::replace(c, holder) != holder)
     }
 
-    /// The human presses Hand back. Returns true if control changed.
+    /// Hand back, from any Viewer. Returns true if control changed.
     pub fn hand_back(&self) -> bool {
-        self.state.send_if_modified(|c| std::mem::replace(c, Controller::Agent) == Controller::Human)
+        self.state.send_if_modified(|c| std::mem::replace(c, Controller::Agent) != Controller::Agent)
     }
 
     /// Gate for every Agent input event.
     pub fn check_agent(&self) -> Result<(), HumanHasControl> {
         match self.current() {
             Controller::Agent => Ok(()),
-            Controller::Human => Err(HumanHasControl),
+            Controller::Human { .. } => Err(HumanHasControl),
         }
     }
 
@@ -64,6 +88,9 @@ impl Control {
 mod tests {
     use super::*;
 
+    const A: ViewerId = 1;
+    const B: ViewerId = 2;
+
     #[test]
     fn agent_drives_by_default() {
         let c = Control::new();
@@ -74,17 +101,47 @@ mod tests {
     #[test]
     fn first_human_input_takes_control_and_blocks_agent() {
         let c = Control::new();
-        assert!(c.human_input());
-        assert!(!c.human_input(), "later input does not re-take");
+        assert!(c.human_input(A));
+        assert!(!c.human_input(A), "later input does not re-take");
         assert_eq!(c.check_agent(), Err(HumanHasControl));
     }
 
     #[test]
     fn hand_back_returns_control_to_agent() {
         let c = Control::new();
-        c.human_input();
+        c.human_input(A);
         assert!(c.hand_back());
         assert!(!c.hand_back(), "second hand back is a no-op");
+        assert_eq!(c.check_agent(), Ok(()));
+    }
+
+    #[test]
+    fn each_viewer_sees_itself_as_you_and_the_other_as_another_viewer() {
+        let c = Control::new();
+        assert_eq!((c.current().seen_by(A), c.current().seen_by(B)), (Holder::Agent, Holder::Agent));
+        c.human_input(A);
+        assert_eq!((c.current().seen_by(A), c.current().seen_by(B)), (Holder::You, Holder::OtherViewer));
+    }
+
+    #[test]
+    fn a_press_in_another_viewer_takes_control_from_the_holder() {
+        let c = Control::new();
+        c.human_input(A);
+        assert!(c.human_input(B), "last input wins");
+        assert_eq!((c.current().seen_by(A), c.current().seen_by(B)), (Holder::OtherViewer, Holder::You));
+        assert_eq!(c.check_agent(), Err(HumanHasControl), "the Agent stays locked out throughout");
+    }
+
+    #[test]
+    fn a_closed_holder_keeps_control_with_the_human_until_another_viewer_hands_back() {
+        let c = Control::new();
+        c.human_input(A);
+        // A's tab closes or reloads: nothing resumes, and its reconnect is a new Viewer.
+        let reconnected = 3;
+        assert_eq!(c.check_agent(), Err(HumanHasControl));
+        assert_eq!(c.current().seen_by(reconnected), Holder::OtherViewer);
+        assert!(c.hand_back());
+        assert_eq!(c.current().seen_by(reconnected), Holder::Agent);
         assert_eq!(c.check_agent(), Ok(()));
     }
 
@@ -93,10 +150,12 @@ mod tests {
         let c = Control::new();
         let viewer_side = c.clone();
         let mut rx = c.subscribe();
-        viewer_side.human_input();
+        viewer_side.human_input(A);
         assert!(rx.has_changed().unwrap());
-        assert_eq!(*rx.borrow_and_update(), Controller::Human);
+        assert_eq!(*rx.borrow_and_update(), Controller::Human { viewer: A });
         assert_eq!(c.check_agent(), Err(HumanHasControl));
+        c.human_input(B);
+        assert_eq!(*rx.borrow_and_update(), Controller::Human { viewer: B });
         c.hand_back();
         assert_eq!(*rx.borrow_and_update(), Controller::Agent);
     }

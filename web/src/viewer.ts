@@ -1,13 +1,14 @@
 // The Viewer: draws the Target's live frames and forwards human input over one WebSocket.
 
 import { captureInput } from "./input.js";
-import type { ClientMsg, ServerMsg } from "./protocol.js";
+import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#screen")!;
 const ctx = canvas.getContext("2d")!;
 const driver = document.querySelector<HTMLElement>("#driver")!;
 const takeover = document.querySelector<HTMLElement>("#takeover")!;
+const takeoverTitle = document.querySelector<HTMLElement>("#takeover-title")!;
 const handBackButton = document.querySelector<HTMLButtonElement>("#hand-back")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
 
@@ -22,14 +23,23 @@ function send(msg: ClientMsg): void {
   if ("id" in msg) stats.inputSent(msg.id);
 }
 
-function showControl(human: boolean | undefined): void {
-  driver.dataset.offline = String(human === undefined);
-  driver.dataset.human = String(human === true);
-  driver.textContent = human === undefined ? "Disconnected, retrying…" : human ? "You have control" : "Agent is driving";
-  takeover.hidden = human !== true;
-  document.body.dataset.human = String(human === true);
+const DRIVER_TEXT: Record<Holder, string> = {
+  agent: "Agent is driving",
+  you: "You have control",
+  other_viewer: "Another Viewer has control",
+};
+
+function showControl(holder: Holder | undefined): void {
+  const text = holder === undefined ? "Disconnected, retrying…" : DRIVER_TEXT[holder];
+  driver.dataset.offline = String(holder === undefined);
+  driver.dataset.holder = holder ?? "";
+  driver.textContent = text;
+  // Control stays with the human when its holder closes, so every Viewer can release it.
+  takeover.hidden = holder !== "you" && holder !== "other_viewer";
+  takeoverTitle.textContent = `${text}.`;
+  document.body.dataset.holder = holder ?? "";
   // Visible in the tab strip even when the Viewer tab is in the background.
-  document.title = `${human === undefined ? "Disconnected" : human ? "You have control" : "Agent is driving"} · gui-ssh`;
+  document.title = `${holder === undefined ? "Disconnected" : text} · gui-ssh`;
 }
 
 function handBack(): void {
@@ -47,7 +57,7 @@ function connect(): void {
   ws.onmessage = async (event) => {
     if (typeof event.data === "string") {
       const msg = JSON.parse(event.data) as ServerMsg;
-      if (msg.type === "control") showControl(msg.human);
+      if (msg.type === "control") showControl(msg.holder);
       else header = msg;
       return;
     }

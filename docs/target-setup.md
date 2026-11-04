@@ -58,16 +58,29 @@ ssh -N -L 7878:127.0.0.1:7878 <target>
 
 ## Takeover
 
-The first click or key press in the Viewer gives the human control. Hovering or scrolling over the Viewer does
-not: while the Agent drives, those are dropped, not forwarded. While the human holds control, an amber banner
-reads "You have control", Agent input tools fail with "human has control", and `screenshot` and `zoom` keep
-working. **Hand back to agent** in the banner, or holding Esc for 1 second on the Viewer, returns control to the
-Agent; that Esc hold never reaches the Target, while a short Esc tap is forwarded as Esc. Input on the Target's
-own physical keyboard and mouse is not tracked.
+A click or key press in a Viewer gives that Viewer control, from the Agent or from another Viewer (last press
+wins). Hovering or scrolling never does: unless a Viewer holds control, those are dropped, not forwarded. While
+a human holds control, Agent input tools fail with "human has control", and `screenshot` and `zoom` keep working.
 
-Known v0 limitation: the Target autorepeats any key held longer than its repeat delay. If the Viewer's
-connection stalls between a key press and its release, the key keeps repeating on the Target until the release
-arrives or the connection closes.
+An amber banner reads "You have control" on the Viewer holding control and "Another Viewer has control" on any
+other. **Hand back to agent** in the banner, or holding Esc for 1 second on a Viewer, returns control to the
+Agent, from any Viewer. That Esc hold never reaches the Target, while a short Esc tap is forwarded as Esc. If the
+holder's tab closes or reloads, control stays with the human and nothing resumes on its own: the reconnected
+page counts as another Viewer and can hand back. Input on the Target's own physical keyboard and mouse is not
+tracked.
+
+## Input reliability
+
+While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears nothing from it, it
+releases held keys after 500 ms (under the Target's 600 ms repeat delay, so a stalled link cannot leave the Target
+autorepeating), and held modifiers and buttons after 2 seconds, since those type nothing by themselves and a
+release mid-stall would type what follows in the wrong case. Each release logs the silence and the keys. A key the
+user is still holding when the link stalls stays released until it is pressed again. A closed connection releases everything at once, and a late release for a key already let go is dropped.
+
+The daemon sends one input event at a time: it waits for the compositor to read each event, and rests 4 ms after
+each key or button event. KWin reorders modifier changes around events it reads in one batch, which types the
+wrong case, so this spacing applies however bursty the link is. A burst from a slow link therefore drains at
+about 100 key events per second.
 
 ## Undo
 

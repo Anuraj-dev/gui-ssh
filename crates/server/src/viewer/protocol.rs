@@ -1,6 +1,7 @@
 //! Viewer WebSocket messages. JSON text both ways; each `frame` message is followed by one
 //! binary message holding that frame's JPEG.
 
+use gui_ssh_control::Holder;
 use serde::{Deserialize, Serialize};
 
 /// Viewer -> daemon. Points are normalized (0..=1) over the displayed frame. `id` numbers human
@@ -19,13 +20,34 @@ pub enum ClientMsg {
     HandBack,
     /// The Viewer drew the last frame and is ready for the next.
     Ack,
+    /// Sent while keys or buttons are held, so the daemon can tell a held key from a dead link.
+    Keepalive,
+}
+
+/// Who is driving, from this Viewer's point of view.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HolderView {
+    Agent,
+    You,
+    OtherViewer,
+}
+
+impl From<Holder> for HolderView {
+    fn from(holder: Holder) -> Self {
+        match holder {
+            Holder::Agent => Self::Agent,
+            Holder::You => Self::You,
+            Holder::OtherViewer => Self::OtherViewer,
+        }
+    }
 }
 
 /// Daemon -> Viewer.
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMsg {
-    Control { human: bool },
+    Control { holder: HolderView },
     Frame {
         seq: u64,
         width: u32,
@@ -48,6 +70,7 @@ mod tests {
         let m: ClientMsg = serde_json::from_str(r#"{"type":"key","code":"KeyA","down":false,"id":8}"#).unwrap();
         assert_eq!(m, ClientMsg::Key { code: "KeyA".into(), down: false, id: 8 });
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"hand_back"}"#).unwrap(), ClientMsg::HandBack);
+        assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"keepalive"}"#).unwrap(), ClientMsg::Keepalive);
         assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"teleport"}"#).is_err());
     }
 
@@ -55,7 +78,7 @@ mod tests {
     fn serializes_frame_header() {
         let m = ServerMsg::Frame { seq: 3, width: 1920, height: 1080, after_input: None };
         assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080}"#);
-        let c = ServerMsg::Control { human: true };
-        assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","human":true}"#);
+        let c = ServerMsg::Control { holder: Holder::OtherViewer.into() };
+        assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","holder":"other_viewer"}"#);
     }
 }
