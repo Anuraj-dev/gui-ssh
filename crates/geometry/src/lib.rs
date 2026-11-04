@@ -40,6 +40,18 @@ pub struct ScreenRect {
     pub height: f64,
 }
 
+impl ScreenRect {
+    /// Normalized point (0..=1 on each axis, as the Viewer sends) -> screen point. Clamps.
+    pub fn point_at(&self, nx: f64, ny: f64) -> (f32, f32) {
+        let nx = nx.clamp(0.0, 1.0);
+        let ny = ny.clamp(0.0, 1.0);
+        // Regions are half-open ([x, x + width)), so keep the far edge just inside.
+        let x = (self.x + nx * self.width).min(self.x + self.width - 0.5);
+        let y = (self.y + ny * self.height).min(self.y + self.height - 0.5);
+        (x as f32, y as f32)
+    }
+}
+
 /// Default bound for Agent screenshots: Anthropic recommends ~1280x800 for desktop use.
 pub const MAX_SHOT: Size = Size::new(1280, 800);
 
@@ -97,16 +109,9 @@ impl Mapper {
         Ok(self.normalized_to_screen((x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64))
     }
 
-    /// Normalized point (0..=1 on each axis, as the Viewer sends) -> screen point. Clamps.
+    /// Normalized point (0..=1 on each axis) -> screen point. Clamps.
     pub fn normalized_to_screen(&self, nx: f64, ny: f64) -> (f32, f32) {
-        let nx = nx.clamp(0.0, 1.0);
-        let ny = ny.clamp(0.0, 1.0);
-        // Regions are half-open ([x, x + width)), so keep the far edge just inside.
-        let max_x = self.screen.x + self.screen.width - 0.5;
-        let max_y = self.screen.y + self.screen.height - 0.5;
-        let x = (self.screen.x + nx * self.screen.width).min(max_x);
-        let y = (self.screen.y + ny * self.screen.height).min(max_y);
-        (x as f32, y as f32)
+        self.screen.point_at(nx, ny)
     }
 
     /// Shot-space region `[x0, y0, x1, y1]` -> frame-space crop, clamped to the frame.
