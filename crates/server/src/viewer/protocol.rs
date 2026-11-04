@@ -1,0 +1,61 @@
+//! Viewer WebSocket messages. JSON text both ways; each `frame` message is followed by one
+//! binary message holding that frame's JPEG.
+
+use serde::{Deserialize, Serialize};
+
+/// Viewer -> daemon. Points are normalized (0..=1) over the displayed frame. `id` numbers human
+/// input so the Viewer can measure input-to-visible latency.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMsg {
+    /// Hover. Applied only while the human already has control.
+    Move { x: f64, y: f64, id: u64 },
+    /// `button` uses `MouseEvent.button` numbering: 0 left, 1 middle, 2 right.
+    Button { button: u8, down: bool, x: f64, y: f64, id: u64 },
+    /// Wheel detents; positive is right/down.
+    Wheel { dx: i32, dy: i32, x: f64, y: f64, id: u64 },
+    /// `code` is `KeyboardEvent.code` (physical key), so the Target's own layout applies.
+    Key { code: String, down: bool, id: u64 },
+    HandBack,
+    /// The Viewer drew the last frame and is ready for the next.
+    Ack,
+}
+
+/// Daemon -> Viewer.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMsg {
+    Control { human: bool },
+    Frame {
+        seq: u64,
+        width: u32,
+        height: u32,
+        /// Id of the newest human input applied before this frame was captured, the first time a
+        /// frame follows it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        after_input: Option<u64>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_viewer_messages() {
+        let m: ClientMsg = serde_json::from_str(r#"{"type":"button","button":2,"down":true,"x":0.5,"y":1,"id":7}"#).unwrap();
+        assert_eq!(m, ClientMsg::Button { button: 2, down: true, x: 0.5, y: 1.0, id: 7 });
+        let m: ClientMsg = serde_json::from_str(r#"{"type":"key","code":"KeyA","down":false,"id":8}"#).unwrap();
+        assert_eq!(m, ClientMsg::Key { code: "KeyA".into(), down: false, id: 8 });
+        assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"hand_back"}"#).unwrap(), ClientMsg::HandBack);
+        assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"teleport"}"#).is_err());
+    }
+
+    #[test]
+    fn serializes_frame_header() {
+        let m = ServerMsg::Frame { seq: 3, width: 1920, height: 1080, after_input: None };
+        assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080}"#);
+        let c = ServerMsg::Control { human: true };
+        assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","human":true}"#);
+    }
+}
