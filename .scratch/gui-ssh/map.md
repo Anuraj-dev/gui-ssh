@@ -31,12 +31,13 @@ Label: wayfinder:map
 - [Inventory the Fedora KDE laptop's desktop stack](issues/12-inventory-fedora-laptop.md) — F43, Plasma/KWin 6.6.5 Wayland, AMD iGPU; KDE portal has RemoteDesktop+ScreenCast; krdp/krfb/libei/ydotool/freerdp installed; uinput root-only; Claude Code 2.1.318 present; sudo needs password
 - [Reaching the machine and authenticating, SSH-style](issues/04-connectivity-and-auth.md) — overlay (Tailscale/WireGuard) or SSH port-forward to a localhost-bound viewer; no public exposure for v0-scale; avoid Cloudflare Tunnel
 - [Choose the prototype-v0 architecture](issues/05-choose-prototype-architecture.md) — own Rust daemon on the live Plasma session (portal → PipeWire + EIS), JPEG/WebSocket Viewer + MCP-over-HTTP Agent surface from one capture, localhost + `ssh -L`; human input auto-takes control, Hand back returns it
+- [Spec prototype v0: scope, demo, and success test](issues/06-prototype-v0-spec.md) — demo: Claude Code drives Konsole + Firefox over MCP, Raja takes over midway and hands back; pass = no consent dialog, live Viewer, MCP-only demo, takeover works, localhost-only, tests/clippy clean
 
 ## Not yet specified
 
 - Takeover polish: watch-only mode, physical-keyboard input on the Target, auto hand-back (v0 is "b for now").
 - Multi-machine and "ssh host"-style addressing / CLI UX (`gui-ssh user@host`).
-- Install footprint and packaging on the target (single binary, RPM, systemd user unit).
+- Install footprint and packaging on the target (single binary, RPM, systemd user unit). The installer must write `dev.anuraj.GuiSsh.desktop` with `Exec=` pointing at the installed binary: GIO ignores a desktop file whose Exec binary isn't found, and the portal then rejects the app id.
 - Path from personal tool to open-source release / product; YouTube demo.
 - Session recording / audit log of agent actions.
 - Rename (gui-ssh is a working name).
