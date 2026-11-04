@@ -4,6 +4,7 @@ gui-ssh is "SSH, but for the desktop": a coding agent (Claude Code, Codex) drive
 
 ## Where things live
 
+- Start here: `docs/STATE.md` (current state and next step), then `docs/INDEX.md`.
 - Planning: wayfinder map at `.scratch/gui-ssh/map.md`; tickets in `.scratch/gui-ssh/issues/`; research notes in `.scratch/gui-ssh/research/`. Read the map before starting work.
 - Glossary: `CONTEXT.md`. Use its terms in code, docs, and commits.
 - Architecture decisions: `docs/adr/`. Stack: Rust daemon in `crates/` (ADR 0001), TypeScript Viewer in `web/`.

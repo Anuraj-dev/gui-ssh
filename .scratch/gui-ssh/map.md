@@ -8,6 +8,8 @@ Label: wayfinder:map
 
 ## Notes
 
+- 2026-11-05: Destination reached: v0 merged (PR #4) and passed its success test (see "Build prototype v0"). The next effort (fixes Raja found while testing, then off-LAN Targets) gets a new destination here or a new map.
+
 - **Override of "plan, don't do":** this map carries execution through prototype v0. Once the v0 spec is decided, the build ticket runs via the `ship` skill (try stage). Polishing toward a product is a later effort.
 - **Agent-first:** the agent is the primary user; the human watches and takes over.
 - **Target for v0:** Raja's second laptop, Fedora KDE (Plasma), reached over SSH as `ssh fedora-kde`. It has Claude Code installed (`~/.local/bin/claude`) and can be prompted over SSH. Raja's own Omarchy/Hyprland machine is the client side, not the v0 target.
