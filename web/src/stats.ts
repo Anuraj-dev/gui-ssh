@@ -1,6 +1,9 @@
 // Frame rate and input-to-visible latency, shown in the header and exposed for measurement.
 
 const WINDOW = 50;
+// An input with no visible effect is answered by whatever next changes on screen, possibly much
+// later. That gap is not this input's latency, so it is left out of the readout.
+const MAX_LATENCY_MS = 5000;
 
 export class Stats {
   private drawn: number[] = [];
@@ -24,8 +27,10 @@ export class Stats {
     if (afterInput === undefined) return;
     const t = this.sent.get(afterInput);
     if (t === undefined) return;
-    this.latencies.push(now - t);
-    if (this.latencies.length > WINDOW) this.latencies.shift();
+    if (now - t <= MAX_LATENCY_MS) {
+      this.latencies.push(now - t);
+      if (this.latencies.length > WINDOW) this.latencies.shift();
+    }
     for (const id of this.sent.keys()) if (id <= afterInput) this.sent.delete(id);
   }
 
