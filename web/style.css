@@ -35,16 +35,36 @@ header {
 }
 .driver[data-human="true"]::before { background: var(--human); }
 .driver[data-offline="true"]::before { background: var(--muted); }
-button {
-  padding: 4px 12px;
-  border: 1px solid var(--human);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--human);
-  font: inherit;
+/* Impossible to miss while the human holds control: the agent is paused until Hand back. */
+.takeover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 14px 20px;
+  background: var(--human);
+  color: #1a1206;
+  font-size: 17px;
+}
+.takeover[hidden] { display: none; }
+.takeover button {
+  padding: 10px 22px;
+  border: 0;
+  border-radius: 8px;
+  background: #1a1206;
+  color: #fff;
+  font: 600 17px/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
-button:hover { background: rgba(255, 181, 71, 0.12); }
+.takeover button:hover { background: #3a2a10; }
+.takeover button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.takeover-hint { opacity: 0.8; }
+kbd {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: inherit;
+}
 .spacer { flex: 1; }
 .stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 main {
@@ -61,3 +81,4 @@ canvas {
   cursor: crosshair;
 }
 canvas:focus-visible { outline: 1px solid var(--agent); }
+body[data-human="true"] canvas { outline: 3px solid var(--human); }

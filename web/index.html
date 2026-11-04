@@ -9,12 +9,16 @@
 <body>
   <header>
     <span id="driver" class="driver" data-human="false">Connecting…</span>
-    <button id="hand-back" type="button" hidden>Hand back</button>
     <span class="spacer"></span>
     <span id="stats" class="stats" title="Frames drawn per second, and time from your input to the first frame that follows it">– fps</span>
   </header>
+  <div id="takeover" class="takeover" role="status" hidden>
+    <span class="takeover-text"><strong>You have control.</strong> The agent is paused until you hand back.</span>
+    <button id="hand-back" type="button">Hand back to agent</button>
+    <span class="takeover-hint">or hold <kbd>Esc</kbd> for 1 second</span>
+  </div>
   <main>
-    <canvas id="screen" tabindex="0" aria-label="Remote desktop. Click or type to take control."></canvas>
+    <canvas id="screen" tabindex="0" aria-label="Remote desktop. Click or type to take control; hold Escape for 1 second to hand back."></canvas>
   </main>
   <script type="module" src="viewer.js"></script>
 </body>

@@ -7,7 +7,8 @@ import { Stats } from "./stats.js";
 const canvas = document.querySelector<HTMLCanvasElement>("#screen")!;
 const ctx = canvas.getContext("2d")!;
 const driver = document.querySelector<HTMLElement>("#driver")!;
-const handBack = document.querySelector<HTMLButtonElement>("#hand-back")!;
+const takeover = document.querySelector<HTMLElement>("#takeover")!;
+const handBackButton = document.querySelector<HTMLButtonElement>("#hand-back")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
 
 const stats = new Stats();
@@ -25,7 +26,15 @@ function showControl(human: boolean | undefined): void {
   driver.dataset.offline = String(human === undefined);
   driver.dataset.human = String(human === true);
   driver.textContent = human === undefined ? "Disconnected, retrying…" : human ? "You have control" : "Agent is driving";
-  handBack.hidden = human !== true;
+  takeover.hidden = human !== true;
+  document.body.dataset.human = String(human === true);
+  // Visible in the tab strip even when the Viewer tab is in the background.
+  document.title = `${human === undefined ? "Disconnected" : human ? "You have control" : "Agent is driving"} · gui-ssh`;
+}
+
+function handBack(): void {
+  send({ type: "hand_back" });
+  canvas.blur();
 }
 
 function connect(): void {
@@ -60,10 +69,7 @@ function connect(): void {
   };
 }
 
-handBack.addEventListener("click", () => {
-  send({ type: "hand_back" });
-  canvas.blur();
-});
-captureInput(canvas, send);
+handBackButton.addEventListener("click", handBack);
+captureInput(canvas, send, handBack);
 setInterval(() => (statsEl.textContent = stats.summary()), 500);
 connect();
