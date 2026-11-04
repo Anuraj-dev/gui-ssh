@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gui-ssh Viewer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span id="driver" class="driver" data-human="false">Connecting…</span>
+    <button id="hand-back" type="button" hidden>Hand back</button>
+    <span class="spacer"></span>
+    <span id="stats" class="stats" title="Frames drawn per second, and time from your input to the first frame that follows it">– fps</span>
+  </header>
+  <main>
+    <canvas id="screen" tabindex="0" aria-label="Remote desktop. Click or type to take control."></canvas>
+  </main>
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
