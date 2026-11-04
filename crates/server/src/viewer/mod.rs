@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use gui_ssh_capture::{Frame, Frames};
@@ -31,9 +31,8 @@ pub struct Hub {
 }
 
 pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(hub): State<Hub>) -> Response {
-    // WebSockets bypass CORS, so any page open in the browser could connect to localhost.
-    // Only the Viewer page itself (same origin) may drive the desktop.
-    if !same_origin(&headers) {
+    // Only the Viewer page itself may drive the desktop (see `guard`).
+    if !crate::guard::is_viewer_origin(&headers) {
         return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
     }
     ws.on_upgrade(move |socket| async move {
@@ -41,14 +40,6 @@ pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(hub): State
             tracing::info!("viewer disconnected: {e:#}");
         }
     })
-}
-
-fn same_origin(headers: &HeaderMap) -> bool {
-    let get = |name| headers.get(name).and_then(|v| v.to_str().ok());
-    match (get(header::ORIGIN), get(header::HOST)) {
-        (Some(origin), Some(host)) => origin == format!("http://{host}"),
-        _ => false,
-    }
 }
 
 async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
@@ -133,27 +124,4 @@ where
 {
     tx.send(Message::Text(serde_json::to_string(msg)?.into())).await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::http::HeaderValue;
-
-    fn headers(origin: Option<&str>, host: &str) -> HeaderMap {
-        let mut h = HeaderMap::new();
-        h.insert(header::HOST, HeaderValue::from_str(host).unwrap());
-        if let Some(o) = origin {
-            h.insert(header::ORIGIN, HeaderValue::from_str(o).unwrap());
-        }
-        h
-    }
-
-    #[test]
-    fn only_the_viewer_page_origin_may_connect() {
-        assert!(same_origin(&headers(Some("http://localhost:7878"), "localhost:7878")));
-        assert!(!same_origin(&headers(Some("https://evil.example"), "localhost:7878")));
-        assert!(!same_origin(&headers(Some("http://localhost:3000"), "localhost:7878")));
-        assert!(!same_origin(&headers(None, "localhost:7878")));
-    }
 }

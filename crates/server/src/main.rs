@@ -1,6 +1,7 @@
 //! `gui-ssh` daemon entry point.
 
 mod act;
+mod guard;
 mod serve;
 mod session;
 mod snapshot;

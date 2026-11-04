@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::Router;
+use axum::middleware;
 use axum::routing::get;
 use gui_ssh_agent::AgentSurface;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -14,6 +15,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
+use crate::guard;
 use crate::session::Session;
 use crate::viewer::{self, Hub};
 
@@ -38,7 +40,9 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         .nest_service("/mcp", mcp)
         .route("/ws", get(viewer::upgrade))
         .with_state(hub)
-        .fallback_service(ServeDir::new(&web_dir));
+        .fallback_service(ServeDir::new(&web_dir))
+        // Outermost: a DNS-rebinding page must not read the Viewer, open /ws, or reach /mcp.
+        .layer(middleware::from_fn(guard::loopback_host_only));
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let listener = TcpListener::bind(addr).await.with_context(|| format!("bind {addr}"))?;
