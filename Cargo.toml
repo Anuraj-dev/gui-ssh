@@ -14,7 +14,7 @@ gui-ssh-control = { path = "crates/control" }
 gui-ssh-portal = { path = "crates/portal" }
 gui-ssh-capture = { path = "crates/capture" }
 gui-ssh-input = { path = "crates/input" }
-gui-ssh-mcp = { path = "crates/mcp" }
+gui-ssh-agent = { path = "crates/agent" }
 
 anyhow = "1"
 thiserror = "2"
