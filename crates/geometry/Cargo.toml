@@ -1,0 +1,12 @@
+[package]
+name = "gui-ssh-geometry"
+description = "Screenshot <-> screen coordinate mapping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
