@@ -244,6 +244,35 @@ gui-ssh log --follow    # then keep printing new actions (survives rotation); Ct
 
 Run it on the Target (`ssh <target> gui-ssh log -f`). Output is `time  kind  outcome  (x, y)  label`.
 
+## Clipboard
+
+Text only, up to 1 MiB, through the portal's Clipboard interface on the same RemoteDesktop session (the daemon asks
+for it before Start; if the Target's portal does not grant it, everything below is off and the MCP tools say so).
+Images and other formats are ignored.
+
+- **Viewer to Target.** Press Ctrl+V in the Viewer. The Viewer does not forward the keys: the browser's `paste` event
+  hands it the local clipboard text (Chrome only fires `paste` when the Ctrl+V keydown keeps its default, so the
+  Viewer leaves that one chord alone, also while the keyboard is locked), and it sends `clipboard_paste`. The daemon
+  sets the Target's clipboard, then presses **V itself**, in that order, on the input path, so the paste lands on the
+  new text. If you already hold Ctrl (including Ctrl+Shift+V in a terminal) it only taps V; otherwise it sends
+  Ctrl+V. If no paste event arrives within 200 ms the held V is forwarded as an ordinary key. Only the Viewer that
+  holds control can paste. Mac Cmd+V is not mapped.
+- **Target to Viewer.** Ctrl+C, Ctrl+X and Ctrl+Shift+C in the Viewer are forwarded as usual, preceded by a pull
+  request. The daemon waits up to 1.5 s for the Target's selection to change, reads it, and sends it to that Viewer,
+  which writes it with `navigator.clipboard.writeText`. If Chrome refuses (no recent user gesture or focus), a bar
+  offers a **Copy** button. The **Pull clipboard** button in the header fetches the Target's current selection on
+  demand. Nothing is mirrored in the background.
+- **Agent.** MCP `clipboard_write{text}` sets the Target's clipboard (then use the `key` tool for ctrl+v).
+  `clipboard_read` returns the Target's clipboard text. Reading is refused when the offer carries
+  `x-kde-passwordManagerHint` (password managers set it), and when nothing was copied since the Agent's last click,
+  drag, key or type (a stale clipboard is a leak risk), unless the text is the Agent's own `clipboard_write`. To read
+  something, `key ctrl+c` first. Both tools are refused while a human holds control. The events overlay and the
+  Agent actions log show "read clipboard" (no content) and "write clipboard: <first 20 characters>".
+
+Limits: text the Agent wrote disappears when the daemon exits (the portal session releases the selection); the
+Target's clipboard manager (Klipper) may keep a copy of anything pasted or written, including Viewer pastes; there is
+no flag to widen the Agent's read policy yet.
+
 ## Input reliability
 
 While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears no keepalive, key, or
