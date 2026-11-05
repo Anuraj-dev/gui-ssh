@@ -38,6 +38,19 @@ Previous destination, reached 2026-11-05: prototype v0 (Claude Code drives the l
 - [Spec prototype v0: scope, demo, and success test](issues/06-prototype-v0-spec.md) — demo: Claude Code drives Konsole + Firefox over MCP, Raja takes over midway and hands back; pass = no consent dialog, live Viewer, MCP-only demo, takeover works, localhost-only, tests/clippy clean
 - [Build prototype v0](issues/13-build-prototype-v0.md) — built and merged (PR #4); the spec's success test passed on the Fedora laptop, with per-Viewer control labels and byte-exact typing
 
+## Cross-platform direction (2026-11-05)
+
+Raja: the Agent should drive any PC (Fedora KDE, Hyprland/Omarchy, Windows). Decided: one Agent surface with per-OS backends ([ADR 0002](../../docs/adr/0002-per-os-backends-one-agent-surface.md)); mirror is the default session mode and a private screen (`--headless`) ships on Hyprland first; agent-first parity on every OS (named controls, window tools, clear errors); gliff code may be vendored (MIT). Research: [gliff and a cross-platform Agent surface](research/32-gliff-and-cross-platform.md). Windows target is Raja's real PC (no VM); real-session tests happen only when he gives access. Planned, not started (waiting on Raja's prerequisites):
+
+- [Backend seam and conformance suite](issues/32-backend-seam-and-conformance-suite.md)
+- [Hyprland / Omarchy backend](issues/33-hyprland-backend.md)
+- [Windows backend: spike, then backend](issues/34-windows-backend.md)
+- [Agent-first tools: windows, launch, clear errors](issues/35-agent-first-window-and-error-tools.md)
+- [Session modes: mirror and private screen](issues/36-session-modes-mirror-and-private-screen.md)
+- [Link quality from gliff](issues/37-link-quality-from-gliff.md) — includes 30
+- [Trust, ops and distribution](issues/38-trust-ops-and-distribution.md)
+- [Unattended / VPS Targets](issues/39-unattended-vps-targets.md) — research
+
 ## Roadmap (2026-11-05)
 
 v0.1 — daily driver (second machine):
