@@ -1,7 +1,7 @@
 # Accessibility tree tool for the Agent (AT-SPI)
 
 Type: research → task
-Status: built on `feat/agent-accessibility-tools` (not yet merged)
+Status: resolved — merged in PR #23 (2026-11-05); verified on the real Target
 Blocked by: —
 
 ## Question

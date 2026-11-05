@@ -1,7 +1,7 @@
 # Watch-only Viewer
 
 Type: task (AFK)
-Status: resolved
+Status: resolved — merged in PR #19 (2026-11-05); verified on the real Target and Chrome
 Blocked by: —
 
 ## Question

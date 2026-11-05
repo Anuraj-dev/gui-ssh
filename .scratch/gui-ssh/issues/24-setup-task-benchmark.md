@@ -1,7 +1,7 @@
 # Setup-task benchmark for the Agent
 
 Type: task (AFK)
-Status: harness built; results pending first run
+Status: harness merged in PR #24; first run waits for Raja's go-ahead (it changes Target settings and takes over input)
 Blocked by: 21, 22
 
 ## Question

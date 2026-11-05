@@ -27,6 +27,8 @@ export async function runStream(base, token, { secs = 15, decodeMs = 10, dump } 
     kbPerFrame: stats(bytes).mean / 1000,
     mbit: (bytes.reduce((a, b) => a + b, 0) * 8) / 1e6 / span,
     interarrivalMs: stats(ia),
+    steps: Object.entries(fs.reduce((m, f) => ((m[`q${f.q}@${f.scale}`] = (m[`q${f.q}@${f.scale}`] ?? 0) + 1), m), {})),
+    lastStep: fs.length ? `q${fs.at(-1).q}@${fs.at(-1).scale}` : "-",
     firstFrameMs: v.frames[0] ? v.frames[0].t - 0 : undefined,
   };
 }

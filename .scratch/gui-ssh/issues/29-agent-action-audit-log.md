@@ -1,7 +1,7 @@
 # Agent action audit log
 
 Type: task (AFK)
-Status: resolved
+Status: resolved — merged in PR #19 (2026-11-05); verified on the real Target
 Blocked by: —
 
 ## Question

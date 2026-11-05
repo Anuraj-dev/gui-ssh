@@ -1,18 +1,25 @@
 # gui-ssh — State
-> "SSH, but for the desktop": a coding agent drives a remote Linux GUI over MCP while a human watches/takes over in a Chrome page · Last checkpoint: 2026-11-05 (v0.1 merged)
+> "SSH, but for the desktop": a coding agent drives a remote Linux GUI over MCP while a human watches/takes over in a Chrome page · Last checkpoint: 2026-11-05 (v0.2 + v0.3 groundwork merged)
 
 ## 🚧 In progress / next
-- v0.1 build merged (PRs #7–#16, 2026-11-05). Raja tested the F1 keyboard lock by hand: works.
-- Next: far-link latency — how fast/responsive gui-ssh is against a far Target and how to cut it (research note `.scratch/gui-ssh/research/27-remote-latency.md`, branch `docs/research-remote-latency`, in progress). Then clipboard build (19), a11y tool build (21), v0.1 success test (20), setup benchmark (24).
-- Deferred nice-to-have: mask typed secrets in the action log, log `wait` (ticket 26).
+- Merged 2026-11-05 (PRs #19–#24): watch-only Viewer + audit log, settled screenshot per action, pipelined/adaptive frames, clipboard, accessibility tools, benchmark harness. Built in parallel worktrees, integrated on a local branch, gated on the real Target + Chrome, merged one PR per branch.
+- Waiting on Raja: v0.1 success test (20: a week as daily driver), triage list (14), go-ahead for the first benchmark run (24: it changes Target settings and takes over input).
+- Open: Agent feedback gaps (31: small-edit detection, `ui_act` screenshot).
+- Deferred: latency (30: adapter never steps down on large frames; WebRTC/Tailscale transport; H.264), action-log masking (26).
 - Planning is wayfinder: read `.scratch/gui-ssh/map.md` before choosing work; new questions become tickets in `.scratch/gui-ssh/issues/`.
 
 ## Status
-- v0.1 on main @ 488903c: token auth on `/ws` + `/mcp`; `gui-ssh install`/`uninstall` (user-level: binary, Viewer, desktop file, systemd user unit); `gui-ssh connect <host>` (start unit, tunnel, open Viewer, print/register MCP); input on a dedicated EIS thread (byte-exact typing verified); `wait` tool (11 MCP tools); Viewer F1 keyboard lock (fullscreen + Keyboard Lock API); Agent action overlay + log.
-- Verified on the real Target + Chrome: install, service start without consent dialog, 401s without/with bad token, connect tunnel, MCP tools over the tunnel, typing exact, action log. Keyboard lock verified by Raja by hand.
-- Tests: Rust 127, clippy `-D warnings` clean, web 53. No CI: PRs are gated by local runs.
-- Research done: clipboard (19: portal Clipboard on the RemoteDesktop session), accessibility tree (21: conditional GO; `GetExtents(SCREEN)` is wrong, use KWin geometry; a11y is off by default on a Target).
-- Not done: clipboard, a11y tool, audio, file transfer, multi-monitor, recording, off-LAN, Windows.
+- On main @ adb493e. v0.1 (token auth, install/connect, EIS thread, `wait`, F1 keyboard lock, action overlay) plus:
+  - Watch-only Viewer: second token `~/.config/gui-ssh/watch-token` opens `/ws` only; `connect --watch`.
+  - Audit log: `~/.local/state/gui-ssh/actions.jsonl` (0600, rotated at 10 MiB); `gui-ssh log [-n N] [-f]`.
+  - Input tools return a settled screenshot (`screenshot: false` skips it).
+  - Viewer frames pipelined (3 frames / 200 KB in flight, seq acks) with adaptive JPEG steps shown in the stats line.
+  - Clipboard: Viewer paste/pull and MCP `clipboard_read`/`clipboard_write` (fresh-copy, password-hint and human-control refusals).
+  - Accessibility: `ui_tree`, `ui_find`, `ui_act`, `ui_text` (17 MCP tools in all); daemon turns a11y on at start.
+  - `bench/`: 10 reversible KDE setup tasks + `run.sh` (headless `claude -p`); not run yet.
+- Verified on the real Target + Chrome (2026-11-05): watch token 401 on `/mcp`, watch Viewer input ignored, clipboard round trip exact (Unicode), fresh-copy refusal, `ui_find` box aligned at 125 %, `ui_act` Press, stale-id error, audit log perms, overlay shows clipboard/ui_act.
+- Tests: Rust 256, clippy `-D warnings` clean, web 76, bench Python 5. No CI: PRs are gated by local runs.
+- Not done: audio, file transfer, multi-monitor, video recording, off-LAN, Windows.
 
 ## Architecture map
 - Decision + rationale -> `docs/adr/0001-own-rust-daemon-on-live-kde-session.md`, ticket 05
@@ -22,10 +29,15 @@
 - EIS input (reis), keymap, backpressure/roundtrip -> `crates/input` (`eis.rs`, `wire.rs`, `layout.rs`)
 - Screenshot↔logical coordinate mapping -> `crates/geometry`
 - Takeover state (per-Viewer holder) -> `crates/control`
-- MCP tools (rmcp), `wait` change detection, Agent action events -> `crates/agent` (`mcp.rs`, `actions.rs`, `actions/reported.rs`, `wait.rs`, `change.rs`, `events.rs`)
+- MCP tools (rmcp), `wait` change detection, action settle + screenshot, Agent action events -> `crates/agent` (`mcp.rs`, `actions.rs`, `actions/reported.rs`, `wait.rs`, `settle.rs`, `change.rs`, `events.rs`)
+- Clipboard policy (size cap, fresh copy, password hint) -> `crates/clipboard`; portal side `crates/portal/src/clipboard.rs`
+- Accessibility tree (AT-SPI walk, KWin-placed boxes, snapshot ids) -> `crates/a11y`
+- Watch-only session -> `crates/server/src/viewer/watch.rs`; frame window + adaptive steps -> `viewer/window.rs`, `adapt.rs`, `step.rs`, `encode.rs`
+- Audit log + `gui-ssh log` -> `crates/server/src/audit/`
+- Setup-task benchmark -> `bench/` (`README.md`, `run.sh`, `tasks/`)
 - HTTP/WS server, guard, token auth, Viewer socket, held-input release, CLI install/connect -> `crates/server` (`guard.rs`, `token.rs`, `auth.rs`, `viewer/`, `install/`, `connect/`)
 - EIS input thread (one FIFO) -> `crates/input` (`worker.rs`, `emitter.rs`, `input.rs`)
-- Viewer page -> `web/src` (`viewer.ts`, `input.ts`, `stats.ts`, `protocol.ts`, `auth.ts`, keyboard lock `lock.ts`/`hotkey.ts`/`frame.ts`/`lockui.ts`, overlay `action.ts`/`layout.ts`/`overlay.ts`/`actionlog.ts`)
+- Viewer page -> `web/src` (`viewer.ts`, `session.ts` watch-only, `frames.ts`, `clipboard.ts`/`clipboardui.ts`, `input.ts`, `stats.ts`, `protocol.ts`, `auth.ts`, keyboard lock `lock.ts`/`hotkey.ts`/`frame.ts`/`lockui.ts`, overlay `action.ts`/`layout.ts`/`overlay.ts`/`actionlog.ts`)
 - Target setup, takeover/input semantics, undo -> `docs/target-setup.md`
 - Glossary (Target, Viewer, Agent, Takeover, Daemon, Tunnel) -> `CONTEXT.md`
 
@@ -48,5 +60,6 @@
 - Deploying to the Target: `rsync -a` keeps old mtimes, so cargo can reuse stale crates; do a clean rebuild and compare sha256 when results look impossible.
 - The Target's Wi-Fi power save causes link stalls (ping max ~630 ms); held keys get released after 500 ms of silence.
 - Never type into or close Raja's own windows on the Target; test in your own Konsole/Firefox and close them after.
-- v0.1 was built by parallel Sonnet workers in worktrees under `../gui-ssh-wt/`, integrated on a local test branch, gated on the Target, then merged one PR per branch. Don't run `cargo fmt --all` (repo isn't rustfmt-clean). Overlay and keyboard lock both touch `web/index.html`/`viewer.ts`/`style.css`.
+- A black screenshot from the Target is usually DPMS off (screen idle); any input (e.g. `mouse_move`) wakes it.
+- v0.1 and v0.2 were built by parallel Sonnet workers in worktrees under `../gui-ssh-wt/`, integrated on a local test branch, gated on the Target, then merged one PR per branch. Don't run `cargo fmt --all` (repo isn't rustfmt-clean). Overlay and keyboard lock both touch `web/index.html`/`viewer.ts`/`style.css`.
 - No AI/model attribution in commits, PRs, or comments, even if a harness suggests it (AGENTS.md).

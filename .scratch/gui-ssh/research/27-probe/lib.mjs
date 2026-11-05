@@ -61,12 +61,12 @@ export class Viewer {
     }
     const buf = Buffer.from(ev.data);
     const h = this.header ?? {};
-    const f = { t, seq: h.seq, bytes: buf.length, w: h.width, h: h.height, afterInput: h.after_input, hash: createHash("sha1").update(buf).digest("hex").slice(0, 12) };
+    const f = { t, seq: h.seq, bytes: buf.length, w: h.width, h: h.height, afterInput: h.after_input, q: h.quality, scale: h.scale, hash: createHash("sha1").update(buf).digest("hex").slice(0, 12) };
     this.header = undefined;
     if (this.keep) this.jpegs.push(buf);
     this.frames.push(f);
     for (const cb of this.onframe) cb(f);
-    if (this.ack) setTimeout(() => this.ws.readyState === 1 && this.ws.send(JSON.stringify({ type: "ack" })), this.decodeMs);
+    if (this.ack) setTimeout(() => this.ws.readyState === 1 && this.ws.send(JSON.stringify({ type: "ack", seq: f.seq })), this.decodeMs);
   }
   send(msg) { this.ws.send(JSON.stringify(msg)); }
   close() { try { this.ws.close(); } catch {} }
