@@ -52,6 +52,22 @@ impl ScreenRect {
     }
 }
 
+/// Integer rectangle in shot pixels, as the Agent sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShotRect {
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
+impl ShotRect {
+    /// The pixel nearest the middle, always inside the rect.
+    pub fn center(&self) -> [i64; 2] {
+        [self.x + self.width / 2, self.y + self.height / 2]
+    }
+}
+
 /// Default bound for Agent screenshots: Anthropic recommends ~1280x800 for desktop use.
 pub const MAX_SHOT: Size = Size::new(1280, 800);
 
@@ -107,6 +123,31 @@ impl Mapper {
             return Err(GeometryError::OutOfBounds { x, y, width: self.shot.width, height: self.shot.height });
         }
         Ok(self.normalized_to_screen((x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64))
+    }
+
+    /// Screen point -> shot point. The inverse of [`Self::shot_to_screen`] up to pixel-centre
+    /// aiming; not clamped, so points outside the screen map outside the shot.
+    pub fn screen_to_shot(&self, x: f64, y: f64) -> (f64, f64) {
+        let nx = (x - self.screen.x) / self.screen.width;
+        let ny = (y - self.screen.y) / self.screen.height;
+        (nx * self.shot.width as f64, ny * self.shot.height as f64)
+    }
+
+    /// Screen rectangle -> the smallest shot-pixel rectangle covering it, clipped to the
+    /// screenshot. `None` when nothing of it is on screen.
+    pub fn screen_rect_to_shot(&self, rect: ScreenRect) -> Option<ShotRect> {
+        if !(rect.width > 0.0 && rect.height > 0.0) {
+            return None;
+        }
+        let (x0, y0) = self.screen_to_shot(rect.x, rect.y);
+        let (x1, y1) = self.screen_to_shot(rect.x + rect.width, rect.y + rect.height);
+        let (w, h) = (self.shot.width as f64, self.shot.height as f64);
+        let (left, top) = (x0.floor().max(0.0), y0.floor().max(0.0));
+        let (right, bottom) = (x1.ceil().min(w), y1.ceil().min(h));
+        if !(right > left && bottom > top) {
+            return None;
+        }
+        Some(ShotRect { x: left as i64, y: top as i64, width: (right - left) as i64, height: (bottom - top) as i64 })
     }
 
     /// Normalized point (0..=1 on each axis) -> screen point. Clamps.
@@ -181,6 +222,42 @@ mod tests {
         let m = Mapper::new(FHD, screen(1920.0, 1080.0), MAX_SHOT);
         assert!(matches!(m.shot_to_screen(1280, 10), Err(GeometryError::OutOfBounds { .. })));
         assert!(matches!(m.shot_to_screen(-1, 10), Err(GeometryError::OutOfBounds { .. })));
+    }
+
+    #[test]
+    fn screen_to_shot_inverts_shot_to_screen_under_fractional_scaling() {
+        let m = Mapper::new(FHD, screen(1536.0, 864.0), MAX_SHOT);
+        // Logical (768, 432) is the middle of the 1536x864 screen: middle of the 1280x720 shot.
+        assert_eq!(m.screen_to_shot(768.0, 432.0), (640.0, 360.0));
+        let (sx, sy) = m.shot_to_screen(100, 200).unwrap();
+        let (x, y) = m.screen_to_shot(f64::from(sx), f64::from(sy));
+        assert!((x - 100.5).abs() < 0.01 && (y - 200.5).abs() < 0.01, "{x},{y}");
+    }
+
+    #[test]
+    fn screen_to_shot_honours_the_screen_offset() {
+        let m = Mapper::new(FHD, ScreenRect { x: 1920.0, y: 0.0, width: 1920.0, height: 1080.0 }, MAX_SHOT);
+        assert_eq!(m.screen_to_shot(1920.0, 0.0), (0.0, 0.0));
+        assert_eq!(m.screen_to_shot(2880.0, 540.0), (640.0, 360.0));
+    }
+
+    #[test]
+    fn rect_maps_to_covering_shot_pixels_and_centres() {
+        // Konsole-like window at logical (437,119) 911x552 on a 1536x864 screen.
+        let m = Mapper::new(FHD, screen(1536.0, 864.0), MAX_SHOT);
+        let r = m.screen_rect_to_shot(ScreenRect { x: 437.0, y: 119.0, width: 911.0, height: 552.0 }).unwrap();
+        assert_eq!(r, ShotRect { x: 364, y: 99, width: 760, height: 461 });
+        assert_eq!(r.center(), [744, 329]);
+    }
+
+    #[test]
+    fn rect_is_clipped_to_the_shot_and_empty_rects_vanish() {
+        let m = Mapper::new(FHD, screen(1536.0, 864.0), MAX_SHOT);
+        let r = m.screen_rect_to_shot(ScreenRect { x: -50.0, y: 800.0, width: 200.0, height: 200.0 }).unwrap();
+        assert_eq!((r.x, r.y), (0, 666));
+        assert_eq!((r.x + r.width, r.y + r.height), (125, 720));
+        assert!(m.screen_rect_to_shot(ScreenRect { x: 2000.0, y: 0.0, width: 10.0, height: 10.0 }).is_none());
+        assert!(m.screen_rect_to_shot(ScreenRect { x: 10.0, y: 10.0, width: 0.0, height: 5.0 }).is_none());
     }
 
     #[test]
