@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__gui-ssh__screenshot","input":{}}]}}

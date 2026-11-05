@@ -6,3 +6,6 @@ node_modules/
 target/
 dist/
 .DS_Store
+bench/results/
+bench/state/
+__pycache__/
