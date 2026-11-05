@@ -1,7 +1,7 @@
 # Token auth for the Viewer and MCP
 
 Type: task (AFK)
-Status: in progress (branch feat/server-auth-token)
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -10,4 +10,4 @@ Anyone who can reach the tunnel can drive the desktop. Contract: token at `${XDG
 
 ## Answer
 
-—
+Merged in PR #10 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.

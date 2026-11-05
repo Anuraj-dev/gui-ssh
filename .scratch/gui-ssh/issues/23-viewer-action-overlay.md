@@ -1,7 +1,7 @@
 # Show the Agent's actions in the Viewer
 
 Type: task (AFK)
-Status: in progress (branch feat/viewer-agent-action-overlay)
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -10,4 +10,4 @@ Trust is the product: the human should see where the Agent clicks and what it ty
 
 ## Answer
 
-—
+Merged in PR #16 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.

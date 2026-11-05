@@ -1,7 +1,7 @@
 # `wait` tool: return when the screen changes
 
 Type: task (AFK)
-Status: in progress (branch feat/agent-wait-tool)
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -10,4 +10,4 @@ Agents sleep-and-screenshot to see whether an action landed. Add MCP `wait` (dur
 
 ## Answer
 
-—
+Merged in PR #11 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.
