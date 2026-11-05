@@ -9,11 +9,12 @@ use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
 use crate::actions::{Desktop, ScrollDirection, Shot};
+use crate::wait::WaitSpec;
 use gui_ssh_input::Button;
 
 const INSTRUCTIONS: &str = "Drives a live Linux desktop that a human may be watching. Call screenshot first; \
 all coordinates are [x, y] pixels in the latest screenshot. Actions do not return a screenshot: take one to \
-see the result. If an action fails with 'human has control', the human took over in the Viewer: stop sending \
+see the result, or call wait to block until the screen reacts and get one back. If an action fails with 'human has control', the human took over in the Viewer: stop sending \
 input, keep taking screenshots, and continue only once input is accepted again.";
 
 #[derive(Deserialize, JsonSchema)]
@@ -58,6 +59,17 @@ pub struct Scroll {
     scroll_amount: u32,
 }
 
+#[derive(Deserialize, JsonSchema)]
+pub struct Wait {
+    /// Seconds to wait, 0-10 (longer values are capped at 10). Default 2.
+    duration: Option<f64>,
+    /// Default true: return as soon as the screen (or region) changes and then stops moving.
+    /// False: sleep for the full duration.
+    until_change: Option<bool>,
+    /// [x0, y0, x1, y1] in screenshot pixels: only changes inside this region count.
+    region: Option<[i64; 4]>,
+}
+
 /// One MCP session's view of the shared [`Desktop`].
 #[derive(Clone)]
 pub struct AgentSurface {
@@ -82,6 +94,24 @@ impl AgentSurface {
     #[tool(description = "Capture a region of the latest screenshot at up to full screen resolution, to read small text.")]
     async fn zoom(&self, Parameters(p): Parameters<Region>) -> ToolResult {
         image(self.desktop.zoom(p.region).await, "zoomed region")
+    }
+
+    #[tool(
+        description = "Wait for the screen to react, then return a full screenshot plus 'changed after N s' or 'no change in N s'. \
+By default (until_change=true) returns as soon as the screen, or only `region`, differs meaningfully from \
+how it looked when called and has stopped moving for ~150 ms, or after `duration` seconds (default 2, max 10). \
+A blinking text cursor or the mouse pointer does not count as a change. With until_change=false it just \
+sleeps. Use it after an action instead of sleeping and taking screenshots. Works even while the human has control."
+    )]
+    async fn wait(&self, Parameters(p): Parameters<Wait>) -> ToolResult {
+        let spec = match WaitSpec::new(p.duration, p.until_change, p.region) {
+            Ok(spec) => spec,
+            Err(e) => return Ok(failed(e)),
+        };
+        Ok(match self.desktop.wait(spec).await {
+            Ok((shot, outcome)) => shot_result(&shot, &outcome.describe()),
+            Err(e) => failed(e),
+        })
     }
 
     #[tool(description = "Move the mouse pointer.")]
@@ -142,12 +172,16 @@ fn done(result: anyhow::Result<()>, what: &str) -> ToolResult {
 
 fn image(result: anyhow::Result<Shot>, what: &str) -> ToolResult {
     Ok(match result {
-        Ok(shot) => CallToolResult::success(vec![
-            ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(&shot.jpeg), "image/jpeg"),
-            ContentBlock::text(format!("{what}: {}x{} pixels", shot.size.width, shot.size.height)),
-        ]),
+        Ok(shot) => shot_result(&shot, &format!("{what}: {}x{} pixels", shot.size.width, shot.size.height)),
         Err(e) => failed(e),
     })
+}
+
+fn shot_result(shot: &Shot, text: &str) -> CallToolResult {
+    CallToolResult::success(vec![
+        ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(&shot.jpeg), "image/jpeg"),
+        ContentBlock::text(text),
+    ])
 }
 
 fn failed(e: anyhow::Error) -> CallToolResult {

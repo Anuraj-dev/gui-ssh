@@ -79,7 +79,7 @@ TOKEN=$(ssh <target> '~/.local/bin/gui-ssh token')   # or the path of your binar
 
 A click or key press in a Viewer gives that Viewer control, from the Agent or from another Viewer (last press
 wins). Hovering or scrolling never does: unless a Viewer holds control, those are dropped, not forwarded. While
-a human holds control, Agent input tools fail with "human has control", and `screenshot` and `zoom` keep working.
+a human holds control, Agent input tools fail with "human has control", and `screenshot`, `zoom`, and `wait` keep working.
 
 An amber banner reads "You have control" on the Viewer holding control and "Another Viewer has control" on any
 other. **Hand back to agent** in the banner, or holding Esc for 1 second on a Viewer, returns control to the
@@ -87,6 +87,15 @@ Agent, from any Viewer. That Esc hold never reaches the Target, while a short Es
 holder's tab closes or reloads, control stays with the human and nothing resumes on its own: the reconnected
 page counts as another Viewer and can hand back. Input on the Target's own physical keyboard and mouse is not
 tracked.
+
+## The `wait` tool
+
+`wait(duration=2, until_change=true, region=null)` replaces sleep-and-screenshot. It returns a full screenshot and
+"changed after 0.42 s" or "no change in 2.0 s". With `until_change` it returns once the screen (or only `region`,
+`[x0, y0, x1, y1]` in screenshot pixels) differs from how it looked at call time and then stays quiet for 150 ms,
+or at `duration` (max 10 s). Change is judged on a coarse grayscale grid (about 30 px cells), so a blinking text
+cursor or the mouse pointer is ignored; a single typed letter may be too. Thresholds are constants in
+`crates/agent/src/change.rs`. With `until_change=false` it just sleeps.
 
 ## Input reliability
 

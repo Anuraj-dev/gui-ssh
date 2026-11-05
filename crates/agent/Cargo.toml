@@ -17,5 +17,8 @@ gui-ssh-control.workspace = true
 gui-ssh-geometry.workspace = true
 gui-ssh-input.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true
