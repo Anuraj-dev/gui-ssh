@@ -107,7 +107,10 @@ impl Portal {
         }
 
         let (clipboard, clipboard_task) = match clipboard {
-            Some((clipboard, task)) if started.is_clipboard_enabled() => (Some(clipboard), Some(task)),
+            Some((clipboard, task)) if started.is_clipboard_enabled() => {
+                tracing::info!("clipboard sync on");
+                (Some(clipboard), Some(task))
+            }
             Some((_, task)) => {
                 task.abort();
                 tracing::warn!("portal started the session without clipboard access; clipboard sync is off");

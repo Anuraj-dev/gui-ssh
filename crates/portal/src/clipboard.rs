@@ -105,12 +105,16 @@ async fn run(
                 }
             },
             Some((signal_session, changed)) = owner_changed.next() => {
-                if ours(session, &signal_session) {
+                let ours = ours(session, &signal_session);
+                tracing::debug!(ours, mimes = ?changed.mime_types(), owner = ?changed.session_is_owner(), "clipboard owner changed");
+                if ours {
                     backend.publish(changed.mime_types().to_vec(), changed.session_is_owner().unwrap_or(false));
                 }
             },
             Some((signal_session, mime, serial)) = transfers.next() => {
-                if ours(session, &signal_session) {
+                let ours = ours(session, &signal_session);
+                tracing::debug!(ours, %mime, serial, "clipboard transfer requested");
+                if ours {
                     let (portal, session, held) = (portal.clone(), session.clone(), held.clone());
                     tokio::spawn(async move { transfer(&portal, &session, &held, &mime, serial).await });
                 }
