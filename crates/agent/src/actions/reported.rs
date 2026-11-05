@@ -78,7 +78,7 @@ impl Desktop {
         result
     }
 
-    async fn report<T>(&self, action: Action<'_>, result: &Result<T>) {
+    pub(super) async fn report<T>(&self, action: Action<'_>, result: &Result<T>) {
         if !self.activity.has_listeners() {
             return;
         }

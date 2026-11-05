@@ -23,7 +23,9 @@ skip it when chaining actions (for example type, then key Return). Call wait if 
 action fails with 'human has control', the human took over in the Viewer: stop sending input, keep taking \
 screenshots, and continue only once input is accepted again. The Target's text clipboard: \
 clipboard_write sets it (then press ctrl+v); clipboard_read returns text you copied yourself (press ctrl+c, \
-then call clipboard_read).";
+then call clipboard_read). For apps that expose \
+accessibility (most Qt/GTK apps; Chrome does not), ui_tree, ui_find and ui_act see and press controls by \
+role and name without guessing pixels; fall back to screenshots and clicks when they find nothing.";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct At {
@@ -99,6 +101,39 @@ pub struct Wait {
     region: Option<[i64; 4]>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+pub struct UiTree {
+    /// App or window to outline (matches app name, window title or class, case-insensitive). Default: the active window.
+    app: Option<String>,
+    /// Also list labels and other text (default false: controls only).
+    include_text: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UiFind {
+    /// Role to match, e.g. "button", "text", "menu item", "check box" (substring, case-insensitive).
+    role: Option<String>,
+    /// Accessible name to match, e.g. "Save" (substring, case-insensitive; best matches first).
+    name: Option<String>,
+    /// App or window to search. Default: the active window.
+    app: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UiAct {
+    /// Element id from the latest ui_tree / ui_find of that window (e.g. "e12"). A new ui_tree / ui_find invalidates older ids.
+    id: String,
+    /// Action name as listed in brackets, e.g. "Toggle". Default: the first action that is not SetFocus;
+    /// elements with none are clicked at their centre.
+    action: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UiText {
+    /// Element id from the latest ui_tree / ui_find.
+    id: String,
+}
+
 /// One MCP session's view of the shared [`Desktop`].
 #[derive(Clone)]
 pub struct AgentSurface {
@@ -141,6 +176,37 @@ sleeps. Use it after an action instead of sleeping and taking screenshots. Works
             Ok((shot, outcome)) => shot_result(&shot, &outcome.describe()),
             Err(e) => failed(e),
         })
+    }
+
+    #[tool(
+        description = "Outline the controls of the active window (or `app`) from the accessibility tree: one line per element \
+`id role \"name\" {states} [actions] x,y WxH`, boxes in screenshot pixels (no-box if unknown). Compact and capped; \
+ids are valid until the next ui_tree/ui_find of that window. Apps without accessibility (e.g. Chrome) yield little."
+    )]
+    async fn ui_tree(&self, Parameters(p): Parameters<UiTree>) -> ToolResult {
+        text_result(self.desktop.ui_tree(p.app, p.include_text.unwrap_or(false)).await)
+    }
+
+    #[tool(
+        description = "Find controls by role and/or name in the active window (or `app`). Same line format as ui_tree, best \
+matches first, at most 25. Use the id with ui_act."
+    )]
+    async fn ui_find(&self, Parameters(p): Parameters<UiFind>) -> ToolResult {
+        text_result(self.desktop.ui_find(p.role, p.name, p.app).await)
+    }
+
+    #[tool(
+        description = "Press/toggle/activate an element by id from ui_tree/ui_find, through its accessibility action (no pointer \
+needed, works even if the window is behind). Elements with no action are left-clicked at their centre. \
+Take a screenshot or wait afterwards to see the result."
+    )]
+    async fn ui_act(&self, Parameters(p): Parameters<UiAct>) -> ToolResult {
+        text_result(self.desktop.ui_act(p.id, p.action).await)
+    }
+
+    #[tool(description = "Read the text of an element (editor, terminal, label, text field) by id from ui_tree/ui_find; capped.")]
+    async fn ui_text(&self, Parameters(p): Parameters<UiText>) -> ToolResult {
+        text_result(self.desktop.ui_text(p.id).await)
     }
 
     #[tool(description = "Move the mouse pointer. Returns a screenshot (screenshot=false to skip); the screen usually does not react, so this takes ~0.15 s.")]
@@ -194,10 +260,7 @@ Follow with key ctrl+v (ctrl+shift+v in a terminal) to paste it. Plain text only
 manager's copy is always refused. Plain text only, 1 MiB max. Refused while the human has control."
     )]
     async fn clipboard_read(&self) -> ToolResult {
-        Ok(match self.desktop.clipboard_read().await {
-            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-            Err(e) => failed(e),
-        })
+        text_result(self.desktop.clipboard_read().await)
     }
 
     #[tool(description = "Scroll the mouse wheel over a point. Returns a screenshot once the screen settles (screenshot=false to skip).")]
@@ -238,6 +301,13 @@ impl ServerHandler for AgentSurface {
 }
 
 /// Action failures are tool errors (the Agent reads and reacts), not protocol errors.
+fn text_result(result: anyhow::Result<String>) -> ToolResult {
+    Ok(match result {
+        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        Err(e) => failed(e),
+    })
+}
+
 fn image(result: anyhow::Result<Shot>, what: &str) -> ToolResult {
     Ok(match result {
         Ok(shot) => shot_result(&shot, &format!("{what}: {}x{} pixels", shot.size.width, shot.size.height)),
