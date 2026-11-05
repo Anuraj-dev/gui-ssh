@@ -40,7 +40,7 @@ fn effect(msg: &ClientMsg, holds_control: bool) -> Effect {
 fn vouches_for_holds(msg: &ClientMsg) -> bool {
     match msg {
         ClientMsg::Keepalive | ClientMsg::Key { .. } | ClientMsg::Button { .. } => true,
-        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack => false,
+        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack { .. } => false,
     }
 }
 
@@ -101,7 +101,7 @@ impl Human {
                 }
                 return Ok(None);
             }
-            ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
+            ClientMsg::Ack { .. } | ClientMsg::Keepalive => return Ok(None),
             _ => {}
         }
         let holds_control = self.holds_control();
@@ -170,7 +170,7 @@ impl Human {
                 self.input.key(evdev, down).await?;
                 id
             }
-            ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
+            ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack { .. } | ClientMsg::Keepalive => return Ok(None),
         };
         Ok(Some(id))
     }
@@ -254,7 +254,7 @@ mod tests {
         for msg in [ClientMsg::Keepalive, key(true), key(false), button(true), button(false)] {
             assert!(vouches_for_holds(&msg), "{msg:?}");
         }
-        for msg in [ClientMsg::Ack, hover(), wheel(), ClientMsg::HandBack, ClientMsg::TakeControl] {
+        for msg in [ClientMsg::Ack { seq: None }, hover(), wheel(), ClientMsg::HandBack, ClientMsg::TakeControl] {
             assert!(!vouches_for_holds(&msg), "{msg:?}");
         }
     }

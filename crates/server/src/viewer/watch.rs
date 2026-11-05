@@ -37,7 +37,7 @@ impl Watcher {
     /// that is input or control is ignored, and the first one is noted at debug level.
     fn handle(&mut self, text: &str) -> Option<Inbound> {
         match serde_json::from_str::<ClientMsg>(text) {
-            Ok(ClientMsg::Ack) => Some(Inbound::Ack),
+            Ok(ClientMsg::Ack { seq }) => Some(Inbound::Ack(seq)),
             // Not input; a Viewer sends it only while holding keys, which a watcher never does.
             Ok(ClientMsg::Keepalive) => None,
             Ok(msg) => {
@@ -81,7 +81,7 @@ mod tests {
     fn the_list_covers_every_state_changing_variant() {
         // Adding a ClientMsg variant fails to compile here until it is classified.
         let classify = |m: ClientMsg| match m {
-            ClientMsg::Ack | ClientMsg::Keepalive => false,
+            ClientMsg::Ack { .. } | ClientMsg::Keepalive => false,
             ClientMsg::Move { .. }
             | ClientMsg::Button { .. }
             | ClientMsg::Wheel { .. }
@@ -96,10 +96,10 @@ mod tests {
     #[test]
     fn acks_still_pace_frames() {
         let mut watcher = Watcher::default();
-        assert!(matches!(watcher.handle(r#"{"type":"ack"}"#), Some(Inbound::Ack)));
+        assert!(matches!(watcher.handle(r#"{"type":"ack"}"#), Some(Inbound::Ack(_))));
         // Ignored input does not stop acks from working afterwards.
         assert!(watcher.handle(STATE_CHANGING[0]).is_none());
-        assert!(matches!(watcher.handle(r#"{"type":"ack"}"#), Some(Inbound::Ack)));
+        assert!(matches!(watcher.handle(r#"{"type":"ack"}"#), Some(Inbound::Ack(_))));
     }
 
     #[test]

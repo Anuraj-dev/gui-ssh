@@ -262,6 +262,10 @@ On Wi-Fi with power saving on, the link can stall for hundreds of milliseconds (
 ping max 628 ms, average 70 ms). Held keys then get released and typing lags. Ethernet, or turning power saving
 off (`sudo iw dev <device> set power_save off`, not tried here), should avoid it.
 
+## Far links
+
+The Viewer keeps up to three frames in flight, so a long round trip (a Target a continent away, a VPN) costs latency but not frame rate: about 12 fps at +150 ms on top of a LAN, about 20 fps up to +50 ms. When the link is also slow (10 Mbit or less), the daemon lowers JPEG quality and then scale to keep about half the link free for Agent calls; the step shows at the end of the Viewer's stats line (`q50 · 75 %`) and returns to `q75 · 100 %` after the link recovers (it re-checks every 20 s or longer). Text is softer at the low steps. There is no setting for this.
+
 ## Undo
 
 ```sh
