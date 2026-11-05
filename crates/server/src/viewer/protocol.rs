@@ -18,6 +18,8 @@ pub enum ClientMsg {
     /// `code` is `KeyboardEvent.code` (physical key), so the Target's own layout applies.
     Key { code: String, down: bool, id: u64 },
     HandBack,
+    /// Take control without an input event, when the Viewer locks the keyboard to the Target.
+    TakeControl,
     /// The Viewer drew the last frame and is ready for the next.
     Ack,
     /// Sent while keys or buttons are held, so the daemon can tell a held key from a dead link.
@@ -71,6 +73,7 @@ mod tests {
         assert_eq!(m, ClientMsg::Key { code: "KeyA".into(), down: false, id: 8 });
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"hand_back"}"#).unwrap(), ClientMsg::HandBack);
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"keepalive"}"#).unwrap(), ClientMsg::Keepalive);
+        assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"take_control"}"#).unwrap(), ClientMsg::TakeControl);
         assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"teleport"}"#).is_err());
     }
 

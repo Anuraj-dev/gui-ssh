@@ -40,7 +40,7 @@ fn effect(msg: &ClientMsg, holds_control: bool) -> Effect {
 fn vouches_for_holds(msg: &ClientMsg) -> bool {
     match msg {
         ClientMsg::Keepalive | ClientMsg::Key { .. } | ClientMsg::Button { .. } => true,
-        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::Ack => false,
+        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack => false,
     }
 }
 
@@ -88,6 +88,16 @@ impl Human {
                     let _ = self.input.release_all().await;
                     self.control.hand_back();
                     tracing::info!(viewer = self.viewer, "human handed control back to the Agent");
+                }
+                return Ok(None);
+            }
+            ClientMsg::TakeControl => {
+                if !self.holds_control() {
+                    self.held.clear();
+                    if self.control.human_input(self.viewer) {
+                        self.input.release_all();
+                        tracing::info!(viewer = self.viewer, "human took control by locking the keyboard in the Viewer");
+                    }
                 }
                 return Ok(None);
             }
@@ -160,7 +170,7 @@ impl Human {
                 self.input.key(evdev, down).await?;
                 id
             }
-            ClientMsg::HandBack | ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
+            ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
         };
         Ok(Some(id))
     }
@@ -244,7 +254,7 @@ mod tests {
         for msg in [ClientMsg::Keepalive, key(true), key(false), button(true), button(false)] {
             assert!(vouches_for_holds(&msg), "{msg:?}");
         }
-        for msg in [ClientMsg::Ack, hover(), wheel(), ClientMsg::HandBack] {
+        for msg in [ClientMsg::Ack, hover(), wheel(), ClientMsg::HandBack, ClientMsg::TakeControl] {
             assert!(!vouches_for_holds(&msg), "{msg:?}");
         }
     }
