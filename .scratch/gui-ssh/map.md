@@ -4,7 +4,9 @@ Label: wayfinder:map
 
 ## Destination
 
-**Prototype v0 running:** a coding agent (Claude Code) drives the live desktop of Raja's Fedora KDE laptop through an MCP agent surface, while Raja watches — and can take over — the same desktop from a web page in Chrome. Linux only. Locked 2026-11-04 by destination grilling.
+**v0.1 — daily driver on the second machine:** Raja connects to the Fedora KDE laptop with one command (`gui-ssh connect fedora-kde`), the Daemon is installed as a user service with auth on, input never stalls the runtime, and he uses it for a week without opening the docs. Then **v0.2 — a smarter Agent:** accessibility tree, `wait`, visible Agent actions, measured on a setup-task benchmark. Chosen by Raja 2026-11-05 ("second machine first").
+
+Previous destination, reached 2026-11-05: prototype v0 (Claude Code drives the live Plasma desktop over MCP while Raja watches and takes over from Chrome).
 
 ## Notes
 
@@ -36,15 +38,36 @@ Label: wayfinder:map
 - [Spec prototype v0: scope, demo, and success test](issues/06-prototype-v0-spec.md) — demo: Claude Code drives Konsole + Firefox over MCP, Raja takes over midway and hands back; pass = no consent dialog, live Viewer, MCP-only demo, takeover works, localhost-only, tests/clippy clean
 - [Build prototype v0](issues/13-build-prototype-v0.md) — built and merged (PR #4); the spec's success test passed on the Fedora laptop, with per-Viewer control labels and byte-exact typing
 
+## Roadmap (2026-11-05)
+
+v0.1 — daily driver (second machine):
+- [Triage the v0 issues Raja found](issues/14-triage-v0-issues-raja-found.md) — waiting on Raja's list
+- [Move input emission to a dedicated thread](issues/15-input-on-dedicated-thread.md)
+- [Token auth for the Viewer and MCP](issues/16-auth-token.md)
+- [`gui-ssh connect <host>`](issues/17-connect-command.md)
+- [`gui-ssh install`](issues/18-install-command.md)
+- [Clipboard between operator, Agent, and Target](issues/19-clipboard.md) — research first
+- [v0.1 success test: a week as a daily driver](issues/20-v01-success-test.md)
+
+v0.2 — smarter Agent:
+- [Accessibility tree tool (AT-SPI)](issues/21-accessibility-tree.md) — research first
+- [`wait` tool](issues/22-wait-tool.md)
+- [Show the Agent's actions in the Viewer](issues/23-viewer-action-overlay.md)
+- [Setup-task benchmark](issues/24-setup-task-benchmark.md)
+
+Later, not yet ticketed: v0.3 help a friend's machine (Tailscale, then `gui-ssh share` relay with a code; watch-only mode, kill switch, session recording); v1 open source (GNOME via the same portal, Hyprland via wlroots backend, packages, rename, demo video); H.264/WebCodecs stream; phone Viewer; "tell the agent" box in the Viewer; Windows.
+
+Parallel build: 15, 16, 17, 18, 22, 23 are built by Sonnet workers on separate branches/worktrees under `../gui-ssh-wt/`; 19 and 21 are research workers. The driver session integrates, merges, and runs every real-Target gate (one Daemon on the Target at a time).
+
 ## Not yet specified
 
 - Takeover polish: watch-only mode, physical-keyboard input on the Target, auto hand-back (v0 is "b for now").
-- Multi-machine and "ssh host"-style addressing / CLI UX (`gui-ssh user@host`).
-- Install footprint and packaging on the target (single binary, RPM, systemd user unit). The installer must write `dev.anuraj.GuiSsh.desktop` with `Exec=` pointing at the installed binary: GIO ignores a desktop file whose Exec binary isn't found, and the portal then rejects the app id.
+- Multi-machine addressing beyond `gui-ssh connect <host>` (ticket 17).
+- Distro packages (RPM/AUR) beyond the user-level installer in ticket 18.
 - Path from personal tool to open-source release / product; YouTube demo.
 - Session recording / audit log of agent actions.
 - Rename (gui-ssh is a working name).
-- Hardening after v0: input emission blocks a tokio worker for up to 2 s while the compositor is busy (move it to a dedicated input thread); the dropped Space Raja once saw in Google's search box was never reproduced; Viewer auth when more than one person can reach the tunnel.
+- The dropped Space Raja once saw in Google's search box was never reproduced (input thread and auth are now tickets 15, 16).
 
 ## Out of scope
 
