@@ -87,7 +87,8 @@ pub(crate) fn describe(what: &str, settled: &Settled) -> String {
             format!("{what}; screen still changing after {took:.1} s")
         }
         Outcome::Changed(_) => format!("{what}; screen changed, settled after {took:.1} s"),
-        _ => format!("{what}; no visible change"),
+        // The detector misses small edits (a pasted word on a dark editor), so do not claim nothing changed.
+        _ => format!("{what}; no large change seen (small edits may not register: check the screenshot)"),
     }
 }
 
@@ -169,7 +170,7 @@ mod tests {
         let changed = settled(Outcome::Changed(Duration::from_millis(120)), 420);
         assert_eq!(describe("left-clicked", &changed), "left-clicked; screen changed, settled after 0.4 s");
         let none = settled(Outcome::Unchanged(Duration::from_millis(300)), 300);
-        assert_eq!(describe("pressed", &none), "pressed; no visible change");
+        assert_eq!(describe("pressed", &none), "pressed; no large change seen (small edits may not register: check the screenshot)");
         let busy = settled(Outcome::Changed(Duration::from_millis(100)), 1500);
         assert_eq!(describe("typed", &busy), "typed; screen still changing after 1.5 s");
     }

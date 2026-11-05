@@ -188,12 +188,12 @@ cursor or the mouse pointer is ignored; a single typed letter may be too. Thresh
 `left_click`, `right_click`, `double_click`, `left_click_drag`, `type`, `key`, `scroll`, and `mouse_move` return, in the
 same tool result, a screenshot of the screen after it reacted, so act-then-look is one tool call instead of two (and the
 Agent skips a model turn). The image is exactly what `screenshot` returns (same size, JPEG quality, and coordinate space),
-followed by one line such as "left-clicked; screen changed, settled after 0.2 s" or "pressed; no visible change". It uses
+followed by one line such as "left-clicked; screen changed, settled after 0.2 s" or "pressed; no large change seen (…check the screenshot)". It uses
 the `wait` machinery (`crates/agent/src/wait.rs`, `WaitSpec::after_action`): the baseline is the frame from before the
-action; it returns once the screen differs and has been quiet for 80 ms, says "no visible change" after 150 ms with no
+action; it returns once the screen differs and has been quiet for 80 ms, says "no large change seen" after 150 ms with no
 change (so `mouse_move` and hover-only actions take ~0.15 s), and never waits longer than 1.5 s ("still changing after
 1.5 s"; call `wait` for slow apps). A blinking cursor or the pointer is not a change, and the change test is coarse (about
-30 px cells), so a single typed letter may read "no visible change" while the screenshot still shows it.
+30 px cells), so a single typed letter or a pasted word may read "no large change seen" while the screenshot still shows it.
 
 The tool call saves one RTT but adds the settle wait, so it is faster than action + `screenshot` only when the link RTT
 exceeds that wait (about 0.15-0.3 s) and slower on a LAN; `screenshot=false` keeps the fast path. Measured in an isolated
