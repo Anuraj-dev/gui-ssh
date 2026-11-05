@@ -5,6 +5,7 @@
 
 import { LOCK_HOTKEY } from "./hotkey.js";
 import { normalizedPoint } from "./frame.js";
+import type { ClipboardBridge } from "./clipboard.js";
 import type { InputMsg, KeepaliveMsg } from "./protocol.js";
 
 /** Browser wheel pixels per notch (Chrome reports ±100 for one mouse-wheel step). */
@@ -18,12 +19,19 @@ const KEEPALIVE_MS = 150;
 export interface KeyLike {
   code: string;
   repeat: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
   preventDefault(): void;
 }
 
 export interface InputCapture {
+  /** True when the key event must keep its browser default (Ctrl+V, so `paste` fires). */
+  keepsDefault(e: KeyLike, down: boolean): boolean;
   keyDown(e: KeyLike): void;
   keyUp(e: KeyLike): void;
+  /** Sends a key press and tracks it as held. */
+  press(code: string): void;
   /** Sends the release for every key and button held, and cancels a pending Esc hold. */
   releaseAll(): void;
 }
@@ -37,6 +45,7 @@ export function captureInput(
   send: (msg: InputMsg | KeepaliveMsg) => void,
   handBack: () => void,
   isLocked: () => boolean = () => false,
+  clipboard?: Pick<ClipboardBridge, "keepsDefault" | "keyDown" | "keyUp" | "reset">,
 ): InputCapture {
   let id = 0;
   const next = () => ++id;
@@ -98,10 +107,19 @@ export function captureInput(
 
   // Physical key codes, so the Target's own layout decides the character. The Target repeats
   // held keys itself, so browser auto-repeat is ignored.
+  const keepsDefault = (e: KeyLike, down: boolean) => clipboard?.keepsDefault(e, down) ?? false;
+  /** Sends a key press (used by the clipboard when Ctrl+V gets no paste event). */
+  const press = (code: string) => {
+    held.add(code);
+    updateKeepalive();
+    send({ type: "key", code, down: true, id: next() });
+  };
   const keyDown = (e: KeyLike) => {
-    e.preventDefault();
+    if (!keepsDefault(e, true)) e.preventDefault();
     // The lock hotkey belongs to the Viewer and never reaches the Target.
     if (e.code === LOCK_HOTKEY || e.repeat) return;
+    // Copy and paste chords are the clipboard's: a paste is sent as text, not as keys.
+    if (clipboard && !clipboard.keyDown(e)) return;
     if (e.code === "Escape" && !isLocked()) {
       escTimer = setTimeout(() => {
         escTimer = undefined;
@@ -109,13 +127,12 @@ export function captureInput(
       }, HAND_BACK_HOLD_MS);
       return;
     }
-    held.add(e.code);
-    updateKeepalive();
-    send({ type: "key", code: e.code, down: true, id: next() });
+    press(e.code);
   };
   const keyUp = (e: KeyLike) => {
-    e.preventDefault();
+    if (!keepsDefault(e, false)) e.preventDefault();
     if (e.code === LOCK_HOTKEY) return;
+    if (clipboard && !clipboard.keyUp(e)) return;
     if (e.code === "Escape" && !held.has(e.code)) {
       // Released before the hold completed: it was a tap, meant for the Target.
       if (escTimer !== undefined) {
@@ -133,6 +150,7 @@ export function captureInput(
   canvas.addEventListener("keydown", (e) => keyDown(e));
   canvas.addEventListener("keyup", (e) => keyUp(e));
   const releaseAll = () => {
+    clipboard?.reset();
     clearTimeout(escTimer);
     escTimer = undefined;
     for (const code of held) send({ type: "key", code, down: false, id: next() });
@@ -143,5 +161,5 @@ export function captureInput(
   };
   // Input released while the page lacked focus would otherwise stay held on the Target.
   canvas.addEventListener("blur", releaseAll);
-  return { keyDown, keyUp, releaseAll };
+  return { keepsDefault, keyDown, keyUp, releaseAll, press };
 }

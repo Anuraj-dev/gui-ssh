@@ -18,6 +18,7 @@ tracing-subscriber.workspace = true
 gui-ssh-geometry.workspace = true
 gui-ssh-portal.workspace = true
 gui-ssh-capture.workspace = true
+gui-ssh-clipboard.workspace = true
 gui-ssh-agent.workspace = true
 gui-ssh-control.workspace = true
 gui-ssh-input.workspace = true

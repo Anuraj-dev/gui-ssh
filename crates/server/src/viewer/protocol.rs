@@ -25,6 +25,17 @@ pub enum ClientMsg {
     Ack { seq: Option<u64> },
     /// Sent while keys or buttons are held, so the daemon can tell a held key from a dead link.
     Keepalive,
+    /// The human pasted `text` in the Viewer (the browser's `paste` event). The daemon sets the
+    /// Target's clipboard to it, then presses V (with Ctrl, unless the Viewer already holds it),
+    /// in that order. Applied only while this Viewer holds control.
+    ClipboardPaste { text: String },
+    /// Send the Target's clipboard text to this Viewer. `after_copy`: the Viewer is about to send
+    /// a copy chord, so wait for the Target's selection to change first (only while this Viewer
+    /// holds control); otherwise answer with the clipboard as it is now.
+    ClipboardPull {
+        #[serde(default)]
+        after_copy: bool,
+    },
 }
 
 /// Who is driving, from this Viewer's point of view.
@@ -69,6 +80,11 @@ pub enum ServerMsg {
     },
     /// The Agent did (or was refused) something; points are fractions of the frame.
     Action(AgentEvent),
+    /// The Target's clipboard text, for the Viewer to put on the human's clipboard. `seq` rises
+    /// with every Target selection change, so a Viewer can drop a message that arrives late.
+    Clipboard { text: String, seq: u64 },
+    /// A paste or pull could not be done; `message` is for the human.
+    ClipboardError { message: String },
 }
 
 #[cfg(test)]
@@ -89,6 +105,25 @@ mod tests {
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"ack","seq":12}"#).unwrap(), ClientMsg::Ack { seq: Some(12) });
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"ack"}"#).unwrap(), ClientMsg::Ack { seq: None });
         assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"teleport"}"#).is_err());
+    }
+
+    #[test]
+    fn parses_clipboard_messages() {
+        let paste: ClientMsg = serde_json::from_str(r#"{"type":"clipboard_paste","text":"héllo\n"}"#).unwrap();
+        assert_eq!(paste, ClientMsg::ClipboardPaste { text: "héllo\n".into() });
+        let pull: ClientMsg = serde_json::from_str(r#"{"type":"clipboard_pull","after_copy":true}"#).unwrap();
+        assert_eq!(pull, ClientMsg::ClipboardPull { after_copy: true });
+        let now: ClientMsg = serde_json::from_str(r#"{"type":"clipboard_pull"}"#).unwrap();
+        assert_eq!(now, ClientMsg::ClipboardPull { after_copy: false });
+        assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"clipboard_paste"}"#).is_err());
+    }
+
+    #[test]
+    fn serializes_clipboard_messages() {
+        let text = ServerMsg::Clipboard { text: "a\"b".into(), seq: 4 };
+        assert_eq!(serde_json::to_string(&text).unwrap(), r#"{"type":"clipboard","text":"a\"b","seq":4}"#);
+        let error = ServerMsg::ClipboardError { message: "too big".into() };
+        assert_eq!(serde_json::to_string(&error).unwrap(), r#"{"type":"clipboard_error","message":"too big"}"#);
     }
 
     #[test]

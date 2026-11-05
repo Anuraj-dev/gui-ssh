@@ -2,6 +2,7 @@
 //! Input is read by its own task, so a frame stuck on a slow link never delays input or the
 //! release of held keys.
 
+mod clip;
 mod held;
 mod human;
 mod protocol;
@@ -25,6 +26,7 @@ use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use gui_ssh_agent::Activity;
 use gui_ssh_capture::Frames;
+use gui_ssh_clipboard::Clipboard;
 use gui_ssh_control::{Control, Controller, ViewerId};
 use gui_ssh_input::Input;
 use tokio::sync::broadcast::error::RecvError;
@@ -33,6 +35,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
 use crate::auth::Access;
+use clip::Clip;
 use human::Human;
 use protocol::{ClientMsg, ServerMsg};
 use adapt::Adapter;
@@ -52,6 +55,7 @@ pub struct Hub {
     pub activity: Activity,
     /// Shared by every Viewer so one encode serves all that want the same step.
     pub encoder: Encoder,
+    pub clipboard: Option<Clipboard>,
 }
 
 pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, Extension(access): Extension<Access>, State(hub): State<Hub>) -> Response {
@@ -94,13 +98,20 @@ async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()
     let interval = Duration::from_millis(1000 / MAX_FPS);
 
     let (inbound_tx, mut inbound) = mpsc::unbounded_channel();
-    // A watch-only Viewer gets no `Human`: its input has nothing to act on.
+    // Clipboard replies reach this Viewer only as answers to its own requests; a watch-only
+    // Viewer makes none, so it never sees the Target's clipboard.
+    let (notify_tx, mut notices) = mpsc::unbounded_channel();
+    // A watch-only Viewer gets no `Human` and no `Clip`: its input has nothing to act on.
     let _input_task = AbortOnDrop(match access {
         Access::Full => {
-            let human = Human::new(viewer, hub.input.clone(), hub.control.clone());
+            let clip = Clip::new(hub.clipboard.clone(), notify_tx);
+            let human = Human::new(viewer, hub.input.clone(), hub.control.clone(), clip);
             tokio::spawn(read_input(rx, human, inbound_tx, frames.clone()))
         }
-        Access::Watch => tokio::spawn(watch::read(rx, inbound_tx)),
+        Access::Watch => {
+            drop(notify_tx);
+            tokio::spawn(watch::read(rx, inbound_tx))
+        }
     });
 
     send(&mut tx, &ServerMsg::Hello { watch_only }).await?;
@@ -141,6 +152,7 @@ async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()
                 let msg = control_msg(*control.borrow_and_update(), viewer);
                 send(&mut tx, &msg).await?;
             }
+            Some(notice) = notices.recv() => send(&mut tx, &notice).await?,
             event = activity.recv() => match event {
                 Ok(event) => send(&mut tx, &ServerMsg::Action(event)).await?,
                 // A stalled link skips old Agent actions rather than delaying frames.

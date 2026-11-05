@@ -733,6 +733,7 @@ dependencies = [
  "futures-util",
  "gui-ssh-agent",
  "gui-ssh-capture",
+ "gui-ssh-clipboard",
  "gui-ssh-control",
  "gui-ssh-geometry",
  "gui-ssh-input",
@@ -755,6 +756,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "gui-ssh-capture",
+ "gui-ssh-clipboard",
  "gui-ssh-control",
  "gui-ssh-geometry",
  "gui-ssh-input",
@@ -776,6 +778,14 @@ dependencies = [
  "pipewire",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "gui-ssh-clipboard"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -814,6 +824,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ashpd",
+ "futures-util",
+ "gui-ssh-clipboard",
  "tokio",
  "tracing",
 ]

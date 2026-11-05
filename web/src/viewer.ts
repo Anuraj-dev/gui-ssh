@@ -1,6 +1,8 @@
 // The Viewer: draws the Target's live frames and forwards human input over one WebSocket.
 
 import { NOT_AUTHORIZED, isRejected, loadToken, wsUrl } from "./auth.js";
+import { ClipboardBridge } from "./clipboard.js";
+import { bindClipboardUi } from "./clipboardui.js";
 import { captureInput } from "./input.js";
 import { KeyboardLock } from "./lock.js";
 import { bindLockUi } from "./lockui.js";
@@ -22,6 +24,11 @@ const lockButton = document.querySelector<HTMLButtonElement>("#lock-toggle")!;
 const watchBadge = document.querySelector<HTMLElement>("#watch-badge")!;
 const lockPill = document.querySelector<HTMLElement>("#lock-pill")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
+const clipUi = bindClipboardUi(
+  document.querySelector<HTMLElement>("#clip-pull")!,
+  document.querySelector<HTMLElement>("#clip-notice")!,
+  document.querySelector<HTMLElement>("#clip-copy")!,
+);
 const authError = document.querySelector<HTMLElement>("#auth-error")!;
 const overlay = new Overlay(document.querySelector<HTMLElement>("#overlay")!, canvas);
 const actionLog = new ActionLog(
@@ -131,6 +138,8 @@ function connect(): void {
       if (msg.type === "hello") setWatchOnly(parseHello(msg)?.watchOnly ?? false);
       else if (msg.type === "control") showControl(msg.holder);
       else if (msg.type === "action") showAgentAction(msg);
+      else if (msg.type === "clipboard") void clipboard.fromTarget(msg.text);
+      else if (msg.type === "clipboard_error") clipboard.failed(msg.message);
       else header = msg;
       return;
     }
@@ -149,7 +158,14 @@ function connect(): void {
 }
 
 handBackButton.addEventListener("click", handBack);
-const input = captureInput(canvas, send, handBack, () => lock.active);
+const clipboard = new ClipboardBridge({
+  send,
+  writeText: (text) => navigator.clipboard.writeText(text),
+  press: (code) => input.press(code),
+  onNotice: (notice) => clipUi.onNotice(notice),
+});
+clipUi.bind(clipboard);
+const input = captureInput(canvas, send, handBack, () => lock.active, clipboard);
 const lockUi = bindLockUi(lockButton, lockPill);
 const lock = new KeyboardLock({
   doc: document,
@@ -162,5 +178,12 @@ const lock = new KeyboardLock({
   ...lockUi,
 });
 lockButton.addEventListener("click", () => lock.toggle());
+// Ctrl+V reaches the page as a paste event only; it is the one place a page may read the clipboard.
+// Only while typing into the Target: elsewhere on the page a paste means nothing to it.
+document.addEventListener("paste", (e) => {
+  if (!lock.active && document.activeElement !== canvas) return;
+  e.preventDefault();
+  clipboard.paste(e.clipboardData?.getData("text/plain") ?? "");
+});
 setInterval(() => (statsEl.textContent = stats.summary()), 500);
 connect();

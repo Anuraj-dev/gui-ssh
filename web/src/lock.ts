@@ -25,6 +25,9 @@ export interface LockView {
 interface KeyEventLike {
   code: string;
   repeat: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
   preventDefault(): void;
   stopImmediatePropagation(): void;
 }
@@ -37,7 +40,13 @@ export interface LockDeps {
   /** `navigator.keyboard`; absent in browsers without the Keyboard Lock API. */
   keyboard?: { lock?(): Promise<void>; unlock?(): void };
   /** Where keys go while locked, and how held input is let go. */
-  keys: { keyDown(e: KeyEventLike): void; keyUp(e: KeyEventLike): void; releaseAll(): void };
+  keys: {
+    /** True for a key event that must keep its browser default (Ctrl+V, so the paste event fires). */
+    keepsDefault?(e: KeyEventLike, down: boolean): boolean;
+    keyDown(e: KeyEventLike): void;
+    keyUp(e: KeyEventLike): void;
+    releaseAll(): void;
+  };
   /** Tells the daemon this Viewer takes control (locking is a deliberate takeover). */
   takeControl(): void;
   /** False in a watch-only session: F1 and the lock button then do nothing. */
@@ -147,7 +156,9 @@ export class KeyboardLock {
       return;
     }
     if (this.phase !== "on") return;
-    e.preventDefault();
+    // Stopping propagation keeps the canvas handler from seeing the key twice; it does not cancel
+    // the browser default, which a paste chord must keep.
+    if (!this.d.keys.keepsDefault?.(e, down)) e.preventDefault();
     e.stopImmediatePropagation();
     if (down) this.d.keys.keyDown(e);
     else this.d.keys.keyUp(e);

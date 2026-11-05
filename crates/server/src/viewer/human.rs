@@ -6,6 +6,7 @@ use gui_ssh_control::{Control, Holder, ViewerId};
 use gui_ssh_input::{Button, Event, Input, InputError, dom_code_to_evdev};
 use tokio::time::Instant;
 
+use super::clip::Clip;
 use super::held::{Held, Letting};
 use super::protocol::ClientMsg;
 
@@ -14,6 +15,7 @@ pub struct Human {
     input: Input,
     control: Control,
     held: Held,
+    clip: Clip,
 }
 
 /// What one Viewer input message may do, given whether this Viewer holds control.
@@ -40,13 +42,19 @@ fn effect(msg: &ClientMsg, holds_control: bool) -> Effect {
 fn vouches_for_holds(msg: &ClientMsg) -> bool {
     match msg {
         ClientMsg::Keepalive | ClientMsg::Key { .. } | ClientMsg::Button { .. } => true,
-        ClientMsg::Move { .. } | ClientMsg::Wheel { .. } | ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack { .. } => false,
+        ClientMsg::Move { .. }
+        | ClientMsg::Wheel { .. }
+        | ClientMsg::HandBack
+        | ClientMsg::TakeControl
+        | ClientMsg::Ack { .. }
+        | ClientMsg::ClipboardPaste { .. }
+        | ClientMsg::ClipboardPull { .. } => false,
     }
 }
 
 impl Human {
-    pub fn new(viewer: ViewerId, input: Input, control: Control) -> Self {
-        Self { viewer, input, control, held: Held::new(Instant::now()) }
+    pub fn new(viewer: ViewerId, input: Input, control: Control, clip: Clip) -> Self {
+        Self { viewer, input, control, held: Held::new(Instant::now()), clip }
     }
 
     /// When this Viewer's holds must be released if it stays silent.
@@ -102,6 +110,19 @@ impl Human {
                 return Ok(None);
             }
             ClientMsg::Ack { .. } | ClientMsg::Keepalive => return Ok(None),
+            ClientMsg::ClipboardPull { after_copy } => {
+                // A copy chord only means something from the Viewer that is typing into the Target.
+                if !after_copy || self.holds_control() {
+                    self.clip.pull(after_copy);
+                }
+                return Ok(None);
+            }
+            ClientMsg::ClipboardPaste { text } => {
+                if self.holds_control() {
+                    self.paste(text).await?;
+                }
+                return Ok(None);
+            }
             _ => {}
         }
         let holds_control = self.holds_control();
@@ -170,9 +191,23 @@ impl Human {
                 self.input.key(evdev, down).await?;
                 id
             }
-            ClientMsg::HandBack | ClientMsg::TakeControl | ClientMsg::Ack { .. } | ClientMsg::Keepalive => return Ok(None),
+            ClientMsg::HandBack
+            | ClientMsg::TakeControl
+            | ClientMsg::Ack { .. }
+            | ClientMsg::Keepalive
+            | ClientMsg::ClipboardPaste { .. }
+            | ClientMsg::ClipboardPull { .. } => return Ok(None),
         };
         Ok(Some(id))
+    }
+
+    /// Sets the Target's clipboard to `text`, then presses V so the paste lands on the new text.
+    async fn paste(&mut self, text: String) -> Result<(), InputError> {
+        let layout = self.input.layout().ok();
+        match self.clip.paste(text, &self.held.keys, layout.as_deref()).await {
+            Some(keys) => self.input.submit(&keys).await,
+            None => Ok(()),
+        }
     }
 
     /// The pointer motion that puts the cursor at the Viewer's point. Without a reported screen

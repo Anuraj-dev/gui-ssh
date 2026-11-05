@@ -1,7 +1,7 @@
 # Clipboard between operator, Agent, and Target
 
 Type: research → task
-Status: research done (PR #8); build open
+Status: built on branch feat/clipboard-sync; real-Target and Chrome gate open
 Blocked by: —
 
 ## Question
@@ -10,4 +10,5 @@ Text clipboard both ways: Viewer (Chrome) ↔ Target and MCP `clipboard_read`/`c
 
 ## Answer
 
-—
+Built as recommended in `research/19-clipboard.md`: portal Clipboard on the RemoteDesktop session (`crates/portal/src/clipboard.rs`, requested before Start), a typed handle in `crates/clipboard` (size cap, password-hint and fresh-copy policy, fake-backend tests), Viewer messages `clipboard_paste`/`clipboard_pull`/`clipboard`/`clipboard_error`, and MCP `clipboard_read`/`clipboard_write`. The daemon presses V after setting the selection (documented in `docs/target-setup.md`, "Clipboard"). Decision logged in `docs/decisions.md`.
+Not covered: images, Mac Cmd+V, a flag to loosen the Agent read policy.

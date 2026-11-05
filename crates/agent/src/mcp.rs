@@ -21,7 +21,9 @@ mouse_move) returns a fresh screenshot of the same size once the screen has reac
 ~1.5 s, or ~0.15 s if nothing changes), so you do not need a separate screenshot call. Pass screenshot=false to \
 skip it when chaining actions (for example type, then key Return). Call wait if a slow app needs longer. If an \
 action fails with 'human has control', the human took over in the Viewer: stop sending input, keep taking \
-screenshots, and continue only once input is accepted again.";
+screenshots, and continue only once input is accepted again. The Target's text clipboard: \
+clipboard_write sets it (then press ctrl+v); clipboard_read returns text you copied yourself (press ctrl+c, \
+then call clipboard_read).";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct At {
@@ -56,6 +58,12 @@ pub struct Text {
 
     /// Default true: return a screenshot once the screen settles. False: return text only.
     screenshot: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ClipboardText {
+    /// Plain text, at most 1 MiB.
+    text: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -168,6 +176,28 @@ sleeps. Use it after an action instead of sleeping and taking screenshots. Works
     #[tool(description = "Press a key or key combo. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn key(&self, Parameters(p): Parameters<Keys>) -> ToolResult {
         self.act(p.screenshot, "pressed", self.desktop.key(&p.text)).await
+    }
+
+    #[tool(
+        description = "Set the Target's clipboard to text, replacing whatever the human copied (it is not restored). \
+Follow with key ctrl+v (ctrl+shift+v in a terminal) to paste it. Plain text only, 1 MiB max. Refused while the human has control."
+    )]
+    async fn clipboard_write(&self, Parameters(p): Parameters<ClipboardText>) -> ToolResult {
+        let bytes = p.text.len();
+        // Nothing visible changes, so no screenshot.
+        self.act(Some(false), &format!("clipboard set ({bytes} bytes)"), self.desktop.clipboard_write(&p.text)).await
+    }
+
+    #[tool(
+        description = "Read the Target's clipboard as text. Only text your own actions put there is returned: copy it first \
+(key ctrl+c) and call this right after, before other input. What the human copied earlier is never shown, and a password \
+manager's copy is always refused. Plain text only, 1 MiB max. Refused while the human has control."
+    )]
+    async fn clipboard_read(&self) -> ToolResult {
+        Ok(match self.desktop.clipboard_read().await {
+            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+            Err(e) => failed(e),
+        })
     }
 
     #[tool(description = "Scroll the mouse wheel over a point. Returns a screenshot once the screen settles (screenshot=false to skip).")]

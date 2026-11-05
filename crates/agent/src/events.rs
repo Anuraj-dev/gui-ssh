@@ -6,6 +6,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gui_ssh_clipboard::ClipboardError;
 use gui_ssh_control::HumanHasControl;
 use gui_ssh_geometry::Size;
 use serde::Serialize;
@@ -32,13 +33,15 @@ pub enum ActionKind {
     Scroll,
     Screenshot,
     Zoom,
+    ClipboardRead,
+    ClipboardWrite,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Done,
-    /// The human has control, so the input was not sent.
+    /// The human has control, so the input was not sent; or a clipboard rule withheld the text.
     Refused,
     /// Anything else, e.g. a coordinate outside the screenshot.
     Failed,
@@ -48,7 +51,9 @@ impl Outcome {
     pub fn of<T>(result: &anyhow::Result<T>) -> Self {
         match result {
             Ok(_) => Self::Done,
-            Err(e) if e.is::<HumanHasControl>() => Self::Refused,
+            Err(e) if e.is::<HumanHasControl>() || e.downcast_ref::<ClipboardError>().is_some_and(ClipboardError::is_refusal) => {
+                Self::Refused
+            }
             Err(_) => Self::Failed,
         }
     }
@@ -77,6 +82,10 @@ pub enum Action<'a> {
     Scroll { at: [i64; 2], direction: ScrollDirection, amount: u32 },
     Screenshot,
     Zoom,
+    /// Never labelled with what was read.
+    ClipboardRead,
+    /// Labelled with a short preview of the text.
+    ClipboardWrite(&'a str),
 }
 
 impl Action<'_> {
@@ -97,6 +106,10 @@ impl Action<'_> {
             }
             Self::Screenshot => (ActionKind::Screenshot, vec![], "screenshot".to_owned()),
             Self::Zoom => (ActionKind::Zoom, vec![], "zoom".to_owned()),
+            Self::ClipboardRead => (ActionKind::ClipboardRead, vec![], "read clipboard".to_owned()),
+            Self::ClipboardWrite(text) => {
+                (ActionKind::ClipboardWrite, vec![], format!("write clipboard: {}", preview(text)))
+            }
         };
         let points = points.into_iter().collect::<Option<Vec<_>>>().unwrap_or_default();
         AgentEvent { kind, outcome, points, label, at_ms }
@@ -114,6 +127,15 @@ fn typed_label(text: &str) -> String {
     let total = text.chars().count();
     let shown: String = text.chars().take(LABEL_TEXT_CHARS).map(|c| if c == '\n' { '⏎' } else { c }).collect();
     if total > LABEL_TEXT_CHARS { format!("{shown}…({total} chars)") } else { shown }
+}
+
+/// The first 20 characters of clipboard text on one line; more is only counted. The label goes to
+/// every Viewer and may be logged, so it carries as little of the text as is useful.
+fn preview(text: &str) -> String {
+    const CHARS: usize = 20;
+    let total = text.chars().count();
+    let shown: String = text.chars().take(CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    if total > CHARS { format!("{shown}…({total} chars)") } else { shown }
 }
 
 fn direction_word(d: ScrollDirection) -> &'static str {
@@ -244,6 +266,25 @@ mod tests {
         let refused: anyhow::Result<()> = Err(HumanHasControl.into());
         assert_eq!(Outcome::of(&refused), Outcome::Refused);
         assert_eq!(Outcome::of(&Err::<(), _>(anyhow::anyhow!("outside the screenshot"))), Outcome::Failed);
+    }
+
+    #[test]
+    fn clipboard_write_label_is_a_short_preview_and_read_has_none() {
+        let write = ev(Action::ClipboardWrite("hunter2\nsecond line that is long"), Outcome::Done);
+        assert_eq!((write.kind, write.label.as_str()), (ActionKind::ClipboardWrite, "write clipboard: hunter2 second line …(32 chars)"));
+        assert_eq!(ev(Action::ClipboardWrite("short"), Outcome::Done).label, "write clipboard: short");
+        let read = ev(Action::ClipboardRead, Outcome::Refused);
+        assert_eq!((read.kind, read.label.as_str(), read.points.len()), (ActionKind::ClipboardRead, "read clipboard", 0));
+    }
+
+    #[test]
+    fn clipboard_rules_count_as_refused_but_clipboard_failures_do_not() {
+        let refused: anyhow::Result<()> = Err(ClipboardError::PasswordManager.into());
+        assert_eq!(Outcome::of(&refused), Outcome::Refused);
+        let stale: anyhow::Result<()> = Err(ClipboardError::Stale.into());
+        assert_eq!(Outcome::of(&stale), Outcome::Refused);
+        let failed: anyhow::Result<()> = Err(ClipboardError::Empty.into());
+        assert_eq!(Outcome::of(&failed), Outcome::Failed);
     }
 
     #[test]

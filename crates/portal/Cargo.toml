@@ -8,7 +8,9 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 ashpd.workspace = true
-tokio = { workspace = true, features = ["time"] }
+futures-util.workspace = true
+gui-ssh-clipboard.workspace = true
+tokio = { workspace = true, features = ["time", "io-util", "net"] }
 tracing.workspace = true
 
 [lints]

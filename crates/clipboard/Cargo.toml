@@ -1,0 +1,16 @@
+[package]
+name = "gui-ssh-clipboard"
+description = "The Target's text clipboard as a typed handle: set it, read it, watch who owns it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }
+
+[lints]
+workspace = true

@@ -58,8 +58,8 @@ impl Watcher {
 mod tests {
     use super::*;
 
-    /// Every `ClientMsg` variant that changes state or injects input.
-    const STATE_CHANGING: [&str; 7] = [
+    /// Every `ClientMsg` variant that changes state, injects input, or reads the clipboard.
+    const STATE_CHANGING: [&str; 9] = [
         r#"{"type":"move","x":0.5,"y":0.5,"id":1}"#,
         r#"{"type":"button","button":0,"down":true,"x":0.5,"y":0.5,"id":2}"#,
         r#"{"type":"button","button":0,"down":false,"x":0.5,"y":0.5,"id":3}"#,
@@ -67,6 +67,8 @@ mod tests {
         r#"{"type":"key","code":"KeyA","down":true,"id":5}"#,
         r#"{"type":"hand_back"}"#,
         r#"{"type":"take_control"}"#,
+        r#"{"type":"clipboard_paste","text":"x"}"#,
+        r#"{"type":"clipboard_pull","after_copy":false}"#,
     ];
 
     #[test]
@@ -87,7 +89,9 @@ mod tests {
             | ClientMsg::Wheel { .. }
             | ClientMsg::Key { .. }
             | ClientMsg::HandBack
-            | ClientMsg::TakeControl => true,
+            | ClientMsg::TakeControl
+            | ClientMsg::ClipboardPaste { .. }
+            | ClientMsg::ClipboardPull { .. } => true,
         };
         let covered: Vec<_> = STATE_CHANGING.iter().map(|m| serde_json::from_str::<ClientMsg>(m).unwrap()).collect();
         assert!(covered.into_iter().all(classify));
