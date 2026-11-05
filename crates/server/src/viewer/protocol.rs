@@ -55,8 +55,13 @@ pub enum ServerMsg {
     Control { holder: HolderView },
     Frame {
         seq: u64,
+        /// The Target's frame size, not the JPEG's: the JPEG may be scaled down (`scale`) and the
+        /// Viewer stretches it back over a canvas of this size.
         width: u32,
         height: u32,
+        /// JPEG quality of this frame, and its size as a percentage of the Target's.
+        quality: u8,
+        scale: u8,
         /// Id of the newest human input applied before this frame was captured, the first time a
         /// frame follows it.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,8 +93,8 @@ mod tests {
 
     #[test]
     fn serializes_frame_header() {
-        let m = ServerMsg::Frame { seq: 3, width: 1920, height: 1080, after_input: None };
-        assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080}"#);
+        let m = ServerMsg::Frame { seq: 3, width: 1920, height: 1080, quality: 50, scale: 75, after_input: None };
+        assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080,"quality":50,"scale":75}"#);
         let c = ServerMsg::Control { holder: Holder::OtherViewer.into() };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","holder":"other_viewer"}"#);
     }

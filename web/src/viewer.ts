@@ -108,13 +108,17 @@ function connect(): void {
   const drawer = new FrameDrawer<ImageBitmap>({
     decode: (blob) => createImageBitmap(blob),
     draw: (bitmap, frame) => {
-      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
+      // The canvas stays at the Target's frame size and a scaled-down bitmap is stretched over it,
+      // so pointer, keyboard-lock and overlay mapping never see the step.
+      const width = frame?.width ?? bitmap.width;
+      const height = frame?.height ?? bitmap.height;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-      ctx.drawImage(bitmap, 0, 0);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
-      stats.frameDrawn(frame?.after_input);
+      stats.frameDrawn(frame?.after_input, frame && { quality: frame.quality, scale: frame.scale });
     },
     ack: (seq) => {
       if (seq !== undefined && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ack", seq } satisfies ClientMsg));

@@ -47,6 +47,10 @@ export interface FrameHeader {
   /** The Target's frame size; pointer positions are normalized over it. */
   width: number;
   height: number;
+  /** JPEG quality (1-100) and percent scale the daemon picked for this link. The bitmap is
+   *  `scale` % of width x height and is stretched to the full frame when drawn. */
+  quality: number;
+  scale: number;
   after_input?: number;
 }
 

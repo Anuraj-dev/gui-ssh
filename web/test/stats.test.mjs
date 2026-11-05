@@ -26,3 +26,12 @@ test("an input answered only by a much later screen change is left out", () => {
   assert.deepEqual(stats.latencies, []);
   assert.equal(stats.medianLatency(), undefined);
 });
+
+test("the summary names the quality step the daemon chose", () => {
+  const stats = new Stats();
+  at(1000);
+  stats.frameDrawn(undefined, { quality: 50, scale: 75 });
+  assert.match(stats.summary(), /· q50 · 75 %$/);
+  stats.frameDrawn(undefined);
+  assert.doesNotMatch(stats.summary(), /q\d+/);
+});

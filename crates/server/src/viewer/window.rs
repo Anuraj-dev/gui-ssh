@@ -9,6 +9,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use super::step::Step;
+
 /// Frames in flight at once. Three covers ~3 round trips of pipelining at 20 fps (a 150 ms RTT
 /// then still carries ~13 fps).
 pub const MAX_FRAMES: usize = 3;
@@ -22,6 +24,10 @@ pub const MAX_BYTES: usize = 200_000;
 pub struct InFlight {
     pub seq: u64,
     pub bytes: usize,
+    /// How it was encoded, for the adapter.
+    pub step: Step,
+    /// Bytes already in flight when it was sent: what its ack waited behind on a slow link.
+    pub ahead: usize,
     pub sent_at: Duration,
 }
 
@@ -60,8 +66,8 @@ impl Window {
         self.bytes
     }
 
-    pub fn sent(&mut self, seq: u64, bytes: usize, sent_at: Duration) {
-        self.frames.push_back(InFlight { seq, bytes, sent_at });
+    pub fn sent(&mut self, seq: u64, bytes: usize, step: Step, sent_at: Duration) {
+        self.frames.push_back(InFlight { seq, bytes, step, ahead: self.bytes, sent_at });
         self.bytes += bytes;
     }
 
@@ -88,6 +94,7 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
+    use super::super::step::BEST;
     use super::*;
 
     const T: Duration = Duration::ZERO;
@@ -97,7 +104,7 @@ mod tests {
         let mut w = Window::default();
         for seq in 1..=MAX_FRAMES as u64 {
             assert!(w.has_room());
-            w.sent(seq, 10_000, T);
+            w.sent(seq, 10_000, BEST, T);
         }
         assert!(!w.has_room());
         assert_eq!(w.len(), MAX_FRAMES);
@@ -106,7 +113,7 @@ mod tests {
     #[test]
     fn fills_by_bytes_before_count() {
         let mut w = Window::default();
-        w.sent(1, MAX_BYTES, T);
+        w.sent(1, MAX_BYTES, BEST, T);
         assert!(!w.has_room(), "one budget-sized frame closes the window");
         assert_eq!(w.bytes(), MAX_BYTES);
         w.ack(1).unwrap();
@@ -117,15 +124,15 @@ mod tests {
     #[test]
     fn a_frame_is_admitted_while_under_budget_even_if_it_overshoots() {
         let mut w = Window::default();
-        w.sent(1, MAX_BYTES - 1, T);
+        w.sent(1, MAX_BYTES - 1, BEST, T);
         assert!(w.has_room());
     }
 
     #[test]
     fn ack_frees_room_and_returns_the_frame() {
         let mut w = Window::default();
-        w.sent(1, 100, Duration::from_millis(5));
-        w.sent(2, 200, Duration::from_millis(55));
+        w.sent(1, 100, BEST, Duration::from_millis(5));
+        w.sent(2, 200, BEST, Duration::from_millis(55));
         let a = w.ack(1).unwrap();
         assert_eq!((a.seq, a.bytes, a.sent_at), (1, 100, Duration::from_millis(5)));
         assert_eq!((w.len(), w.bytes()), (1, 200));
@@ -134,7 +141,7 @@ mod tests {
     #[test]
     fn unknown_or_repeated_seq_is_ignored() {
         let mut w = Window::default();
-        w.sent(5, 100, T);
+        w.sent(5, 100, BEST, T);
         assert_eq!(w.ack(99), None);
         assert!(w.ack(5).is_some());
         assert_eq!(w.ack(5), None);
@@ -145,7 +152,7 @@ mod tests {
     fn ack_out_of_order_releases_skipped_frames_and_ignores_the_late_one() {
         let mut w = Window::default();
         for seq in 1..=3 {
-            w.sent(seq, 100, T);
+            w.sent(seq, 100, BEST, T);
         }
         assert_eq!(w.ack(3).unwrap().seq, 3);
         assert_eq!((w.len(), w.bytes()), (0, 0), "frames 1 and 2 were passed over");
@@ -155,8 +162,8 @@ mod tests {
     #[test]
     fn ack_without_seq_takes_the_oldest() {
         let mut w = Window::default();
-        w.sent(7, 100, T);
-        w.sent(8, 100, T);
+        w.sent(7, 100, BEST, T);
+        w.sent(8, 100, BEST, T);
         assert_eq!(w.ack_oldest().unwrap().seq, 7);
         assert_eq!(w.len(), 1);
         assert_eq!(Window::default().ack_oldest(), None);
