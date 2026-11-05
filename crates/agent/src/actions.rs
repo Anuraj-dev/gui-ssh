@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use gui_ssh_capture::{Frame, Frames};
 use gui_ssh_control::Control;
 use gui_ssh_geometry::{MAX_SHOT, Mapper, ScreenRect, Size, fit_within};
-use gui_ssh_input::{Button, Input};
+use gui_ssh_input::{Button, Event, Input};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use tokio::sync::Mutex;
@@ -98,8 +98,7 @@ impl Desktop {
                 sleep(DOUBLE_CLICK_GAP).await;
             }
             self.gate()?;
-            self.input.button(button, true)?;
-            self.input.button(button, false)?;
+            self.input.submit(&[Event::Button { button, pressed: true }, Event::Button { button, pressed: false }]).await?;
         }
         Ok(())
     }
@@ -110,24 +109,24 @@ impl Desktop {
         let start = mapper.shot_to_screen(from[0], from[1])?;
         let end = mapper.shot_to_screen(to[0], to[1])?;
         self.gate()?;
-        self.input.move_to(start.0, start.1)?;
+        self.input.move_to(start.0, start.1).await?;
         sleep(SETTLE).await;
         self.gate()?;
-        self.input.button(Button::Left, true)?;
+        self.input.button(Button::Left, true).await?;
         // Intermediate motion lets toolkits recognise a drag rather than a jump.
         let result = async {
             for step in 1..=DRAG_STEPS {
                 sleep(DRAG_STEP_GAP).await;
                 self.gate()?;
                 let t = step as f32 / DRAG_STEPS as f32;
-                self.input.move_to(start.0 + (end.0 - start.0) * t, start.1 + (end.1 - start.1) * t)?;
+                self.input.move_to(start.0 + (end.0 - start.0) * t, start.1 + (end.1 - start.1) * t).await?;
             }
             sleep(SETTLE).await;
             Ok::<_, anyhow::Error>(())
         }
         .await;
         // Never leave the button held, even when the human took over mid-drag.
-        let released = self.input.button(Button::Left, false);
+        let released = self.input.button(Button::Left, false).await;
         result?;
         Ok(released?)
     }
@@ -138,7 +137,7 @@ impl Desktop {
         let strokes = self.input.layout()?.strokes_for_text(text)?;
         for stroke in &strokes {
             self.gate()?;
-            self.input.stroke(stroke)?;
+            self.input.stroke(stroke).await?;
             sleep(KEY_GAP).await;
         }
         Ok(())
@@ -155,16 +154,8 @@ impl Desktop {
         }
         for keys in &combos {
             self.gate()?;
-            let result = keys
-                .iter()
-                .try_for_each(|&k| self.input.key(k, true))
-                .and_then(|()| keys.iter().rev().try_for_each(|&k| self.input.key(k, false)));
-            if let Err(e) = result {
-                // Never leave a modifier held after a key event failed part-way through a combo:
-                // the input layer tracks exactly which keys are still down.
-                self.input.release_all();
-                return Err(e.into());
-            }
+            // A failure part-way through releases the keys already pressed, inside the input layer.
+            self.input.chord(keys).await?;
             sleep(KEY_GAP).await;
         }
         Ok(())
@@ -179,7 +170,7 @@ impl Desktop {
         sleep(SETTLE).await;
         self.gate()?;
         let (dx, dy) = direction.detents(amount);
-        Ok(self.input.scroll(dx, dy)?)
+        Ok(self.input.scroll(dx, dy).await?)
     }
 
     fn gate(&self) -> Result<()> {
@@ -189,7 +180,7 @@ impl Desktop {
     async fn move_to(&self, at: [i64; 2]) -> Result<()> {
         let (x, y) = self.mapper().await?.shot_to_screen(at[0], at[1])?;
         self.gate()?;
-        Ok(self.input.move_to(x, y)?)
+        Ok(self.input.move_to(x, y).await?)
     }
 
     async fn frame(&self) -> Result<Arc<Frame>> {

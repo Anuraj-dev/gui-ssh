@@ -146,8 +146,9 @@ autorepeating), and held modifiers and buttons after 2 seconds, since those type
 release mid-stall would type what follows in the wrong case. Each release logs the silence and the keys. A key the
 user is still holding when the link stalls stays released until it is pressed again. A closed connection releases everything at once, and a late release for a key already let go is dropped.
 
-The daemon sends one input event at a time: it waits for the compositor to read each event, and rests 4 ms after
-each key or button event. KWin reorders modifier changes around events it reads in one batch, which types the
+The daemon sends one input event at a time, from one dedicated thread that every source (Viewer, Agent, `act`)
+queues on in order, so a busy compositor never stalls the async side. It waits for the compositor to read each
+event, and rests 4 ms after each key or button event. KWin reorders modifier changes around events it reads in one batch, which types the
 wrong case, so this spacing applies however bursty the link is. A burst from a slow link therefore drains at
 about 100 key events per second.
 

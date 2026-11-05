@@ -38,7 +38,7 @@ impl Session {
 
     /// Releases anything still held, stops capture, and closes the portal session.
     pub async fn close(self) -> Result<()> {
-        self.input.release_all();
+        let _ = self.input.release_all().await;
         drop(self.capture);
         self.portal.close().await
     }
