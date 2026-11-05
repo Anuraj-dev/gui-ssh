@@ -1,6 +1,7 @@
 //! `gui-ssh` daemon entry point.
 
 mod act;
+mod audit;
 mod auth;
 mod connect;
 mod guard;
@@ -39,7 +40,11 @@ enum Command {
         out: PathBuf,
     },
     /// Print the auth token (creating it if missing); `/ws` and `/mcp` require it.
-    Token,
+    Token {
+        /// Print the watch-only token instead: it opens a view-only `/ws` and nothing else.
+        #[arg(long)]
+        watch: bool,
+    },
     /// Run Agent actions given as JSON, e.g. '{"action":"left_click","coordinate":[640,400]}'.
     Act {
         #[arg(required = true)]
@@ -56,6 +61,8 @@ enum Command {
     },
     /// Remove what `install` wrote (keeps the auth token and the portal grant).
     Uninstall,
+    /// Print the Agent's recent actions from the audit log on this machine.
+    Log(audit::LogArgs),
     /// Run on your machine: start the daemon on a Target over ssh, forward its port, open the Viewer.
     Connect(connect::Args),
 }
@@ -73,13 +80,15 @@ async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Serve { port, web_dir } => serve::run(port, web_dir).await,
         Command::Snapshot { out } => snapshot::run(&out).await,
-        Command::Token => {
-            println!("{}", token::load_or_create(&token::default_path()?)?);
+        Command::Token { watch } => {
+            let path = if watch { token::watch_path()? } else { token::default_path()? };
+            println!("{}", token::load_or_create(&path)?);
             Ok(())
         }
         Command::Act { actions } => act::run(&actions).await,
         Command::Install { web_dir, enable } => install::install(&web_dir, enable),
         Command::Uninstall => install::uninstall(),
+        Command::Log(args) => audit::show(args).await,
         Command::Connect(args) => connect::run(args).await,
     }
 }

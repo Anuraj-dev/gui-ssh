@@ -15,7 +15,8 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
-use crate::{auth, guard, token};
+use crate::auth::{self, Tokens};
+use crate::{audit, guard, token};
 use crate::session::Session;
 use crate::viewer::{self, Hub};
 
@@ -24,8 +25,13 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         anyhow::bail!("{} has no index.html; build the Viewer with `npm run build` in web/", web_dir.display());
     }
     let token_path = token::default_path()?;
-    let token: Arc<str> = token::load_or_create(&token_path)?.into();
-    tracing::info!("auth token loaded from {} (print it with `gui-ssh token`)", token_path.display());
+    let watch_path = token::watch_path()?;
+    let tokens = Arc::new(Tokens {
+        full: token::load_or_create(&token_path)?,
+        watch: token::load_or_create(&watch_path)?,
+    });
+    anyhow::ensure!(tokens.full != tokens.watch, "{} and {} hold the same token; delete the watch one to regenerate it", token_path.display(), watch_path.display());
+    tracing::info!("auth tokens loaded from {} and {} (print with `gui-ssh token [--watch]`)", token_path.display(), watch_path.display());
     let session = Session::open().await?;
 
     // Browsers send an Origin header and MCP clients do not: refusing every Origin keeps web pages
@@ -39,6 +45,10 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         Arc::new(LocalSessionManager::default()),
         config,
     );
+    // A log that cannot start must not stop the daemon, but it must not fail silently either.
+    if let Err(e) = audit::spawn(&desktop.activity()) {
+        tracing::error!("Agent actions will not be recorded: {e:#}");
+    }
     let hub = Hub {
         frames: session.frames(),
         input: session.input.clone(),
@@ -51,7 +61,7 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         .with_state(hub)
         .fallback_service(ServeDir::new(&web_dir))
         // /ws and /mcp need the token; the static Viewer files stay open.
-        .layer(middleware::from_fn_with_state(token, auth::require_token))
+        .layer(middleware::from_fn_with_state(tokens, auth::require_token))
         // Outermost: a DNS-rebinding page must not read the Viewer, open /ws, or reach /mcp.
         .layer(middleware::from_fn(guard::loopback_host_only));
 

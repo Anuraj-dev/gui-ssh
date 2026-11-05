@@ -93,6 +93,27 @@ TOKEN=$(ssh <target> '~/.local/bin/gui-ssh token')   # or the path of your binar
 - **Agent**: Claude Code MCP server with the bearer header, for example
   `claude mcp add --transport http gui-ssh http://localhost:7878/mcp --header "Authorization: Bearer $TOKEN"`.
 
+## Watch-only Viewer
+
+A second secret lets someone watch the Target live without being able to touch it: a friend, or you on a second
+screen. `gui-ssh serve` also loads `watch-token` from the same directory (same format, 0600, created if missing,
+never regenerated; if it ever equals `token`, `serve` refuses to start).
+
+```sh
+gui-ssh token --watch   # prints the watch token
+```
+
+- `/ws?token=<watch token>` is a watch-only session: it gets frames, driver status, and Agent action events. The
+  daemon ignores every input or control message from it (pointer, wheel, key, take control, Hand back) and notes
+  the first one at debug level. A watcher cannot take control, move the mouse, or hand control back.
+- `/mcp` answers 401 to the watch token. The full token is unchanged.
+- The daemon's first message on every connection is `hello` with `watch_only`. In a watch-only session the Viewer
+  shows "Watching (view only)", hides the takeover banner and the keyboard lock, ignores F1, and does not capture
+  the canvas.
+- `gui-ssh connect <host> --watch` opens the Viewer with the watch token and prints no MCP command (it cannot be
+  combined with `--register-mcp`). Share the watch token only over the same ssh forward: it still shows the whole
+  desktop, including anything the Agent types.
+
 ## Connect
 
 One command on the operator's machine replaces the manual `ssh -L`, browser, and `claude mcp add` steps. It
@@ -100,7 +121,7 @@ needs the Target to have `~/.local/bin/gui-ssh` and the `gui-ssh.service` user u
 Target), and uses the system `ssh`, so `~/.ssh/config`, keys, and ProxyJump apply.
 
 ```sh
-gui-ssh connect <ssh-host> [--local-port 7878] [--remote-port 7878] [--no-open] [--register-mcp]
+gui-ssh connect <ssh-host> [--local-port 7878] [--remote-port 7878] [--no-open] [--register-mcp] [--watch]
 ```
 
 1. One ssh call runs `systemctl --user start gui-ssh.service` (idempotent) and `gui-ssh token`.
@@ -174,6 +195,34 @@ The **Agent actions** button in the header opens a log of the last 50 actions, n
 is shown up to 40 characters, then `…(N chars)`. The collapsed state is remembered per browser. The toggle never takes
 keyboard focus on click, so keys typed in the Viewer keep going to the Target. A Viewer sees only actions from after it
 connected. Ages count from when the Viewer received the action, not the Target's clock.
+
+## Agent action audit log
+
+For after-the-fact review, the daemon appends every Agent action to
+`${XDG_STATE_HOME:-$HOME/.local/state}/gui-ssh/actions.jsonl` (directory 0700, file 0600), one JSON line each:
+
+```json
+{"ts":"2026-11-05T12:34:56.789Z","kind":"left_click","outcome":"done","points":[[0.50,0.42]],"label":"left click"}
+```
+
+`ts` is UTC (RFC 3339, the daemon's clock); `kind`, `outcome`, `points` (fractions of the frame) and `label` are the
+same as the Viewer's Agent actions log. Typed text is cut to 40 characters plus `…(N chars)` like everywhere else,
+but it is **not masked**: a password the Agent types is written to this file (masking is ticket 26). Only actions
+made through the running daemon's `/mcp` are recorded, not `gui-ssh act`.
+
+- When the file reaches about 10 MiB it is renamed to `actions.jsonl.1` (replacing the previous one) and a new
+  file starts, so at most two files exist.
+- A separate thread writes the file, so a slow disk never delays the Agent. If it falls behind, the oldest
+  unwritten events are dropped and a line `{"ts":...,"kind":"lagged","skipped":N}` records how many.
+- If the file cannot be written, the daemon logs a warning per failed write and keeps serving.
+
+```sh
+gui-ssh log             # last 20 actions, one per line, oldest first
+gui-ssh log -n 100      # last 100, reaching into actions.jsonl.1 if needed
+gui-ssh log --follow    # then keep printing new actions (survives rotation); Ctrl-C to stop
+```
+
+Run it on the Target (`ssh <target> gui-ssh log -f`). Output is `time  kind  outcome  (x, y)  label`.
 
 ## Input reliability
 

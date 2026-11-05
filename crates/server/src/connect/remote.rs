@@ -1,4 +1,5 @@
-//! Step 1: one `ssh` call that starts the Target's systemd unit and prints the auth token.
+//! Step 1: one `ssh` call that starts the Target's systemd unit and prints the auth token (or the
+//! watch-only token for `--watch`).
 
 use std::process::Stdio;
 
@@ -7,22 +8,24 @@ use tokio::process::Command;
 
 const SERVICE: &str = "gui-ssh.service";
 
-/// What runs on the Target. One quoted argument so any login shell (bash, zsh, fish) passes it
+/// What runs on the Target, up to the `token` command; `ssh_args` appends the options and the closing quote. One quoted argument so any login shell (bash, zsh, fish) passes it
 /// through unchanged; `sh` expands `$HOME`. `XDG_RUNTIME_DIR` is set for non-login ssh sessions.
-const REMOTE_SCRIPT: &str = "sh -c 'export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; \
-systemctl --user start gui-ssh.service && \"$HOME/.local/bin/gui-ssh\" token'";
+const REMOTE_SCRIPT_START: &str = "sh -c 'export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; \
+systemctl --user start gui-ssh.service && \"$HOME/.local/bin/gui-ssh\" token";
 
-/// Arguments for the system `ssh` (respects `~/.ssh/config`, keys, ProxyJump).
-pub fn ssh_args(host: &str) -> Vec<String> {
-    ["-o", "ConnectTimeout=15", host, REMOTE_SCRIPT]
+/// Arguments for the system `ssh` (respects `~/.ssh/config`, keys, ProxyJump). `watch` asks for
+/// the watch-only token instead of the full one.
+pub fn ssh_args(host: &str, watch: bool) -> Vec<String> {
+    let script = format!("{REMOTE_SCRIPT_START}{}'", if watch { " --watch" } else { "" });
+    ["-o", "ConnectTimeout=15", host, &script]
         .map(String::from)
         .to_vec()
 }
 
 /// Run the one ssh call and return the validated token.
-pub async fn start_and_fetch_token(host: &str) -> Result<String> {
+pub async fn start_and_fetch_token(host: &str, watch: bool) -> Result<String> {
     let out = Command::new("ssh")
-        .args(ssh_args(host))
+        .args(ssh_args(host, watch))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         // Stderr stays captured: a password/passphrase prompt goes to /dev/tty, not here.
@@ -93,11 +96,18 @@ mod tests {
 
     #[test]
     fn ssh_args_keep_host_and_script_as_single_arguments() {
-        let args = ssh_args("fedora-kde");
+        let args = ssh_args("fedora-kde", false);
         assert_eq!(args[2], "fedora-kde");
         assert_eq!(args.len(), 4);
         assert!(args[3].contains("systemctl --user start gui-ssh.service"));
-        assert!(args[3].contains("/.local/bin/gui-ssh"));
+        assert!(args[3].ends_with("/.local/bin/gui-ssh\" token'"), "{}", args[3]);
+    }
+
+    #[test]
+    fn watch_asks_for_the_watch_token_inside_the_quoted_script() {
+        let args = ssh_args("fedora-kde", true);
+        assert_eq!(args.len(), 4);
+        assert!(args[3].ends_with("/.local/bin/gui-ssh\" token --watch'"), "{}", args[3]);
     }
 
     #[test]

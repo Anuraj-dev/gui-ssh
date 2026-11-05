@@ -30,8 +30,12 @@ pub struct Args {
     #[arg(long)]
     no_open: bool,
     /// Run `claude mcp add -s user` (replacing an earlier registration) instead of only printing it.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "watch")]
     register_mcp: bool,
+    /// Open a view-only Viewer with the watch token: it can see the Target but never drive it.
+    /// Prints no MCP command.
+    #[arg(long)]
+    watch: bool,
 }
 
 /// Run until Ctrl-C or SIGTERM (exit 0) or until the ssh forward dies (error, so exit non-zero).
@@ -59,7 +63,7 @@ async fn session(args: &Args) -> Result<()> {
     tunnel::ensure_port_free(*local).await?;
 
     eprintln!("starting gui-ssh.service on {host}...");
-    let token = remote::start_and_fetch_token(host).await?;
+    let token = remote::start_and_fetch_token(host, args.watch).await?;
 
     let mut tunnel = tunnel::Tunnel::spawn(host, *local, *remote)?;
     let ready = tokio::select! {
@@ -80,6 +84,13 @@ async fn session(args: &Args) -> Result<()> {
     let viewer_with_token = format!("{viewer}#token={token}");
     if !args.no_open {
         open_viewer(&viewer_with_token);
+    }
+
+    if args.watch {
+        println!("Viewer (watch only): {viewer_with_token}");
+        eprintln!("connected: {host} -> {viewer}, view only (Ctrl-C to disconnect)");
+        let (status, stderr) = tunnel.exited().await?;
+        bail!("ssh tunnel to {host} exited ({status}): {}", stderr.trim());
     }
 
     let name = mcp::server_name(host);

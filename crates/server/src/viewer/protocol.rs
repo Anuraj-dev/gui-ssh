@@ -50,6 +50,8 @@ impl From<Holder> for HolderView {
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMsg {
+    /// First message on every connection. A watch-only session can see but never act.
+    Hello { watch_only: bool },
     Control { holder: HolderView },
     Frame {
         seq: u64,
@@ -88,6 +90,12 @@ mod tests {
         assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080}"#);
         let c = ServerMsg::Control { holder: Holder::OtherViewer.into() };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","holder":"other_viewer"}"#);
+    }
+
+    #[test]
+    fn serializes_hello() {
+        assert_eq!(serde_json::to_string(&ServerMsg::Hello { watch_only: true }).unwrap(), r#"{"type":"hello","watch_only":true}"#);
+        assert_eq!(serde_json::to_string(&ServerMsg::Hello { watch_only: false }).unwrap(), r#"{"type":"hello","watch_only":false}"#);
     }
 
     #[test]
