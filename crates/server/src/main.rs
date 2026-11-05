@@ -2,6 +2,7 @@
 
 mod act;
 mod auth;
+mod connect;
 mod guard;
 mod install;
 mod serve;
@@ -55,6 +56,8 @@ enum Command {
     },
     /// Remove what `install` wrote (keeps the auth token and the portal grant).
     Uninstall,
+    /// Run on your machine: start the daemon on a Target over ssh, forward its port, open the Viewer.
+    Connect(connect::Args),
 }
 
 #[tokio::main]
@@ -77,5 +80,6 @@ async fn main() -> Result<()> {
         Command::Act { actions } => act::run(&actions).await,
         Command::Install { web_dir, enable } => install::install(&web_dir, enable),
         Command::Uninstall => install::uninstall(),
+        Command::Connect(args) => connect::run(args).await,
     }
 }
