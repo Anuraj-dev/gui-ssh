@@ -93,6 +93,29 @@ TOKEN=$(ssh <target> '~/.local/bin/gui-ssh token')   # or the path of your binar
 - **Agent**: Claude Code MCP server with the bearer header, for example
   `claude mcp add --transport http gui-ssh http://localhost:7878/mcp --header "Authorization: Bearer $TOKEN"`.
 
+## Connect
+
+One command on the operator's machine replaces the manual `ssh -L`, browser, and `claude mcp add` steps. It
+needs the Target to have `~/.local/bin/gui-ssh` and the `gui-ssh.service` user unit (`gui-ssh install` on the
+Target), and uses the system `ssh`, so `~/.ssh/config`, keys, and ProxyJump apply.
+
+```sh
+gui-ssh connect <ssh-host> [--local-port 7878] [--remote-port 7878] [--no-open] [--register-mcp]
+```
+
+1. One ssh call runs `systemctl --user start gui-ssh.service` (idempotent) and `gui-ssh token`.
+2. It forwards `-L <local>:127.0.0.1:<remote>`. A busy local port is an error (use `--local-port`), never a
+   silent fallback, because the MCP registration depends on a stable URL.
+3. It waits up to 15 s for `GET /` on the forward to answer, then opens `http://localhost:<local>/#token=<token>`
+   with `xdg-open` (`open` on macOS) unless `--no-open`.
+4. It prints `claude mcp add --transport http gui-ssh-<host> http://localhost:<local>/mcp --header "Authorization: Bearer <token>"`.
+   With `--register-mcp` it instead runs `claude mcp remove gui-ssh-<host> -s user`, then the add with `-s user`.
+   `<host>` is the ssh destination without `user@`, other characters turned into `-`.
+5. It stays in the foreground. Ctrl-C or SIGTERM stops the forward and exits 0; the daemon keeps running. If
+   ssh dies, it exits non-zero and prints ssh's stderr.
+
+The token appears only in the printed Viewer URL and `claude` command.
+
 ## Takeover
 
 A click or key press in a Viewer gives that Viewer control, from the Agent or from another Viewer (last press
