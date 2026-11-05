@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 use tokio::time::sleep;
 
 const SHOT_QUALITY: u8 = 85;
-const FRAME_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const FRAME_WAIT: Duration = Duration::from_secs(5);
 /// Pause between pointer events so apps see hover, press, and release as distinct.
 const SETTLE: Duration = Duration::from_millis(30);
 const DOUBLE_CLICK_GAP: Duration = Duration::from_millis(60);
@@ -56,7 +56,7 @@ impl ScrollDirection {
 /// concurrent Agent sessions cannot interleave their events.
 #[derive(Clone)]
 pub struct Desktop {
-    frames: Frames,
+    pub(crate) frames: Frames,
     input: Input,
     control: Control,
     busy: Arc<Mutex<()>>,
@@ -203,7 +203,7 @@ impl Desktop {
     }
 }
 
-async fn encode(frame: Arc<Frame>, crop: Option<gui_ssh_geometry::PixelRect>, size: Size) -> Result<Shot> {
+pub(crate) async fn encode(frame: Arc<Frame>, crop: Option<gui_ssh_geometry::PixelRect>, size: Size) -> Result<Shot> {
     tokio::task::spawn_blocking(move || frame.jpeg(crop, size, SHOT_QUALITY))
         .await
         .context("JPEG encoder task failed")?
