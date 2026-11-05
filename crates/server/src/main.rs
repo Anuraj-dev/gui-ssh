@@ -1,10 +1,12 @@
 //! `gui-ssh` daemon entry point.
 
 mod act;
+mod auth;
 mod guard;
 mod serve;
 mod session;
 mod snapshot;
+mod token;
 mod viewer;
 
 use std::path::PathBuf;
@@ -34,6 +36,8 @@ enum Command {
         /// Output JPEG path.
         out: PathBuf,
     },
+    /// Print the auth token (creating it if missing); `/ws` and `/mcp` require it.
+    Token,
     /// Run Agent actions given as JSON, e.g. '{"action":"left_click","coordinate":[640,400]}'.
     Act {
         #[arg(required = true)]
@@ -54,6 +58,10 @@ async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Serve { port, web_dir } => serve::run(port, web_dir).await,
         Command::Snapshot { out } => snapshot::run(&out).await,
+        Command::Token => {
+            println!("{}", token::load_or_create(&token::default_path()?)?);
+            Ok(())
+        }
         Command::Act { actions } => act::run(&actions).await,
     }
 }

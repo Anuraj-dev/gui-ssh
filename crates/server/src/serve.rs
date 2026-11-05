@@ -15,7 +15,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
-use crate::guard;
+use crate::{auth, guard, token};
 use crate::session::Session;
 use crate::viewer::{self, Hub};
 
@@ -23,6 +23,9 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
     if !web_dir.join("index.html").is_file() {
         anyhow::bail!("{} has no index.html; build the Viewer with `npm run build` in web/", web_dir.display());
     }
+    let token_path = token::default_path()?;
+    let token: Arc<str> = token::load_or_create(&token_path)?.into();
+    tracing::info!("auth token loaded from {} (print it with `gui-ssh token`)", token_path.display());
     let session = Session::open().await?;
 
     // Browsers send an Origin header and MCP clients do not: refusing every Origin keeps web pages
@@ -41,6 +44,8 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         .route("/ws", get(viewer::upgrade))
         .with_state(hub)
         .fallback_service(ServeDir::new(&web_dir))
+        // /ws and /mcp need the token; the static Viewer files stay open.
+        .layer(middleware::from_fn_with_state(token, auth::require_token))
         // Outermost: a DNS-rebinding page must not read the Viewer, open /ws, or reach /mcp.
         .layer(middleware::from_fn(guard::loopback_host_only));
 
