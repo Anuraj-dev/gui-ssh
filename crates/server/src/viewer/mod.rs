@@ -5,11 +5,13 @@
 mod held;
 mod human;
 mod protocol;
+mod watch;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use axum::Extension;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
@@ -25,6 +27,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
+use crate::auth::Access;
 use human::Human;
 use protocol::{ClientMsg, ServerMsg};
 
@@ -42,13 +45,13 @@ pub struct Hub {
     pub activity: Activity,
 }
 
-pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(hub): State<Hub>) -> Response {
+pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, Extension(access): Extension<Access>, State(hub): State<Hub>) -> Response {
     // Only the Viewer page itself may drive the desktop (see `guard`).
     if !crate::guard::is_viewer_origin(&headers) {
         return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
     }
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = serve(socket, hub).await {
+        if let Err(e) = serve(socket, hub, access).await {
             tracing::info!("viewer disconnected: {e:#}");
         }
     })
@@ -70,9 +73,10 @@ impl Drop for AbortOnDrop {
     }
 }
 
-async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
+async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()> {
     let viewer: ViewerId = NEXT_VIEWER.fetch_add(1, Ordering::Relaxed);
-    tracing::info!(viewer, "viewer connected");
+    let watch_only = access == Access::Watch;
+    tracing::info!(viewer, watch_only, "viewer connected");
     let (mut tx, rx) = socket.split();
     let mut frames = hub.frames.clone();
     let mut control = hub.control.subscribe();
@@ -80,9 +84,16 @@ async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
     let interval = Duration::from_millis(1000 / MAX_FPS);
 
     let (inbound_tx, mut inbound) = mpsc::unbounded_channel();
-    let human = Human::new(viewer, hub.input.clone(), hub.control.clone());
-    let _input_task = AbortOnDrop(tokio::spawn(read_input(rx, human, inbound_tx, frames.clone())));
+    // A watch-only Viewer gets no `Human`: its input has nothing to act on.
+    let _input_task = AbortOnDrop(match access {
+        Access::Full => {
+            let human = Human::new(viewer, hub.input.clone(), hub.control.clone());
+            tokio::spawn(read_input(rx, human, inbound_tx, frames.clone()))
+        }
+        Access::Watch => tokio::spawn(watch::read(rx, inbound_tx)),
+    });
 
+    send(&mut tx, &ServerMsg::Hello { watch_only }).await?;
     let initial = control_msg(*control.borrow_and_update(), viewer);
     send(&mut tx, &initial).await?;
     let mut dirty = true; // a frame newer than the last one sent may exist

@@ -300,3 +300,15 @@ body[data-holder="other_viewer"] canvas { outline: 3px solid var(--human); }
   main { flex-direction: column; }
   .action-log { width: auto; max-height: 28vh; border-left: 0; border-top: 1px solid #262a33; }
 }
+/* Watch-only session: the daemon refuses input, so the page offers none. */
+.watch-badge {
+  padding: 2px 10px;
+  border: 1px solid var(--agent);
+  border-radius: 999px;
+  color: var(--agent);
+  font-weight: 600;
+}
+.watch-badge[hidden] { display: none; }
+body[data-watch="true"] canvas { pointer-events: none; cursor: default; }
+body[data-watch="true"] .lock-toggle,
+body[data-watch="true"] .takeover { display: none; }

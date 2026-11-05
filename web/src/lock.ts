@@ -40,6 +40,8 @@ export interface LockDeps {
   keys: { keyDown(e: KeyEventLike): void; keyUp(e: KeyEventLike): void; releaseAll(): void };
   /** Tells the daemon this Viewer takes control (locking is a deliberate takeover). */
   takeControl(): void;
+  /** False in a watch-only session: F1 and the lock button then do nothing. */
+  canLock?: () => boolean;
   onChange(view: LockView): void;
   onNotice(notice: LockNotice): void;
 }
@@ -70,6 +72,7 @@ export class KeyboardLock {
   }
 
   toggle(): void {
+    if (this.d.canLock?.() === false) return;
     if (this.phase === "off") void this.enter();
     else this.exit("hotkey");
   }
@@ -137,7 +140,7 @@ export class KeyboardLock {
   }
 
   private key(e: KeyEventLike, down: boolean): void {
-    if (e.code === LOCK_HOTKEY) {
+    if (e.code === LOCK_HOTKEY && this.d.canLock?.() !== false) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (down && !e.repeat) this.toggle();

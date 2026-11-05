@@ -1,6 +1,7 @@
-//! The shared secret that gates `/ws` and `/mcp`: 32 random bytes as 64 lowercase hex chars,
-//! kept in `${XDG_CONFIG_HOME:-$HOME/.config}/gui-ssh/token` (mode 0600, directory 0700).
-//! Created when missing, never regenerated when present.
+//! The shared secrets that gate `/ws` and `/mcp`: 32 random bytes as 64 lowercase hex chars, kept
+//! in `${XDG_CONFIG_HOME:-$HOME/.config}/gui-ssh/` (files mode 0600, directory 0700). `token` is
+//! the full secret; `watch-token` only opens a view-only `/ws`. Created when missing, never
+//! regenerated when present.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
@@ -11,13 +12,22 @@ use anyhow::{Context, Result, bail};
 
 const TOKEN_BYTES: usize = 32;
 
-/// Where the token lives on this machine.
+/// Where the full token lives on this machine.
 pub fn default_path() -> Result<PathBuf> {
+    config_file("token")
+}
+
+/// Where the watch-only token lives: next to the full token.
+pub fn watch_path() -> Result<PathBuf> {
+    config_file("watch-token")
+}
+
+fn config_file(name: &str) -> Result<PathBuf> {
     let var = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let config = var("XDG_CONFIG_HOME")
         .or_else(|| var("HOME").map(|home| home.join(".config")))
         .context("neither XDG_CONFIG_HOME nor HOME is set to an absolute path")?;
-    Ok(config.join("gui-ssh").join("token"))
+    Ok(config.join("gui-ssh").join(name))
 }
 
 /// Reads the token at `path`, creating it first when the file does not exist.
@@ -63,6 +73,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gui-ssh-token-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn the_watch_token_lives_beside_the_full_token() {
+        let (full, watch) = (default_path().unwrap(), watch_path().unwrap());
+        assert_eq!(full.parent(), watch.parent());
+        assert_eq!(watch.file_name().unwrap(), "watch-token");
     }
 
     #[test]

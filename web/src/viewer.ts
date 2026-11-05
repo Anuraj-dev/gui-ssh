@@ -7,6 +7,7 @@ import { bindLockUi } from "./lockui.js";
 import { ActionLog } from "./actionlog.js";
 import { parseAgentAction } from "./action.js";
 import { Overlay } from "./overlay.js";
+import { WATCH_LABEL, driverText, parseHello } from "./session.js";
 import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
 
@@ -17,6 +18,7 @@ const takeover = document.querySelector<HTMLElement>("#takeover")!;
 const takeoverTitle = document.querySelector<HTMLElement>("#takeover-title")!;
 const handBackButton = document.querySelector<HTMLButtonElement>("#hand-back")!;
 const lockButton = document.querySelector<HTMLButtonElement>("#lock-toggle")!;
+const watchBadge = document.querySelector<HTMLElement>("#watch-badge")!;
 const lockPill = document.querySelector<HTMLElement>("#lock-pill")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
 const authError = document.querySelector<HTMLElement>("#auth-error")!;
@@ -32,31 +34,45 @@ const stats = new Stats();
 (window as unknown as { guiSsh: { stats: Stats } }).guiSsh = { stats };
 
 let socket: WebSocket | undefined;
+/** Set by the daemon's `hello`: this session can see the Target but never act on it. */
+let watchOnly = false;
+let holderNow: Holder | undefined;
 const token = loadToken({ location, storage: sessionStorage, history });
 
 function send(msg: ClientMsg): void {
+  // The daemon ignores a watcher's input anyway; not sending it keeps the intent plain.
+  if (watchOnly) return;
   if (socket?.readyState !== WebSocket.OPEN) return;
   socket.send(JSON.stringify(msg));
   if ("id" in msg) stats.inputSent(msg.id);
 }
 
-const DRIVER_TEXT: Record<Holder, string> = {
-  agent: "Agent is driving",
-  you: "You have control",
-  other_viewer: "Another Viewer has control",
-};
-
 function showControl(holder: Holder | undefined): void {
-  const text = holder === undefined ? "Disconnected, retrying…" : DRIVER_TEXT[holder];
+  holderNow = holder;
+  const text = driverText(holder, watchOnly);
   driver.dataset.offline = String(holder === undefined);
   driver.dataset.holder = holder ?? "";
   driver.textContent = text;
   // Control stays with the human when its holder closes, so every Viewer can release it.
-  takeover.hidden = holder !== "you" && holder !== "other_viewer";
+  takeover.hidden = watchOnly || (holder !== "you" && holder !== "other_viewer");
   takeoverTitle.textContent = `${text}.`;
   document.body.dataset.holder = holder ?? "";
   // Visible in the tab strip even when the Viewer tab is in the background.
   document.title = `${holder === undefined ? "Disconnected" : text} · gui-ssh`;
+}
+
+/** Enters (or confirms) the view-only state: no input capture, no takeover or lock controls. */
+function setWatchOnly(value: boolean): void {
+  watchOnly = value;
+  document.body.dataset.watch = String(value);
+  watchBadge.hidden = !value;
+  if (value) {
+    // Not focusable, so keys cannot be captured by tabbing onto it.
+    canvas.removeAttribute("tabindex");
+    canvas.blur();
+    canvas.setAttribute("aria-label", `${WATCH_LABEL}. This session can see the Target but cannot control it.`);
+  }
+  showControl(holderNow);
 }
 
 function showAgentAction(msg: unknown): void {
@@ -92,7 +108,8 @@ function connect(): void {
   ws.onmessage = async (event) => {
     if (typeof event.data === "string") {
       const msg = JSON.parse(event.data) as ServerMsg;
-      if (msg.type === "control") showControl(msg.holder);
+      if (msg.type === "hello") setWatchOnly(parseHello(msg)?.watchOnly ?? false);
+      else if (msg.type === "control") showControl(msg.holder);
       else if (msg.type === "action") showAgentAction(msg);
       else header = msg;
       return;
@@ -129,6 +146,7 @@ const lock = new KeyboardLock({
   keyboard: (navigator as Navigator & { keyboard?: { lock?(): Promise<void>; unlock?(): void } }).keyboard,
   keys: input,
   takeControl: () => send({ type: "take_control" }),
+  canLock: () => !watchOnly,
   ...lockUi,
 });
 lockButton.addEventListener("click", () => lock.toggle());

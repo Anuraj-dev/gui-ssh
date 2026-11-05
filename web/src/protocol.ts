@@ -41,6 +41,7 @@ export interface AgentAction {
 }
 
 export type ServerMsg =
+  | { type: "hello"; watch_only: boolean }
   | { type: "control"; holder: Holder }
   | ({ type: "action" } & AgentAction)
   | { type: "frame"; seq: number; width: number; height: number; after_input?: number };
