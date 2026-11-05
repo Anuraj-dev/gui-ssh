@@ -1,7 +1,7 @@
 # `gui-ssh connect <host>`: one command to connect
 
 Type: task (AFK)
-Status: in progress (branch feat/cli-connect-command)
+Status: resolved
 Blocked by: 16, 18
 
 ## Question
@@ -10,4 +10,4 @@ Replace the three manual steps (ssh -L, open Chrome, claude mcp add). On the ope
 
 ## Answer
 
-—
+Merged in PR #13 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.

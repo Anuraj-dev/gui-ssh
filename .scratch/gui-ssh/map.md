@@ -55,10 +55,11 @@ v0.2 — smarter Agent:
 - [`wait` tool](issues/22-wait-tool.md)
 - [Show the Agent's actions in the Viewer](issues/23-viewer-action-overlay.md)
 - [Setup-task benchmark](issues/24-setup-task-benchmark.md)
+- [Action log: mask typed secrets, log `wait`](issues/26-action-log-masking-and-wait.md) — deferred, nice to have
 
 Later, not yet ticketed: v0.3 help a friend's machine (Tailscale, then `gui-ssh share` relay with a code; watch-only mode, kill switch, session recording); v1 open source (GNOME via the same portal, Hyprland via wlroots backend, packages, rename, demo video); H.264/WebCodecs stream; phone Viewer; "tell the agent" box in the Viewer; Windows.
 
-Parallel build: 15, 16, 17, 18, 22, 23 are built by Sonnet workers on separate branches/worktrees under `../gui-ssh-wt/`; 19 and 21 are research workers. The driver session integrates, merges, and runs every real-Target gate (one Daemon on the Target at a time).
+Merged 2026-11-05 (PRs #7–#16): 15, 16, 17, 18, 22, 23, 25 built and resolved; 19 and 21 researched (build still open). Next up: far-link latency (research in progress), then 19 clipboard build, 20 success test, 21 a11y build, 24 benchmark.
 
 ## Not yet specified
 

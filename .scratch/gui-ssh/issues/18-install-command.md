@@ -1,7 +1,7 @@
 # `gui-ssh install`: user-level installer on the Target
 
 Type: task (AFK)
-Status: in progress (branch feat/cli-install-command)
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -10,4 +10,4 @@ Installs `~/.local/bin/gui-ssh`, Viewer assets in `~/.local/share/gui-ssh/web/`,
 
 ## Answer
 
-—
+Merged in PR #12 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.

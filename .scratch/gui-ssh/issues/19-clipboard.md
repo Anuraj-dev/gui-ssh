@@ -1,7 +1,7 @@
 # Clipboard between operator, Agent, and Target
 
 Type: research → task
-Status: in progress (research on branch docs/research-clipboard)
+Status: research done (PR #8); build open
 Blocked by: —
 
 ## Question

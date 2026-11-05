@@ -1,7 +1,7 @@
 # Accessibility tree tool for the Agent (AT-SPI)
 
 Type: research → task
-Status: in progress (research on branch docs/research-accessibility-tree)
+Status: research done (PR #9): conditional GO; build open
 Blocked by: —
 
 ## Question

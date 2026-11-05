@@ -1,7 +1,7 @@
 # Keyboard lock: all input goes to the Target until F1
 
 Type: task (AFK)
-Status: in progress (branch feat/viewer-keyboard-lock)
+Status: resolved
 Blocked by: —
 
 ## Question
@@ -10,4 +10,4 @@ Raja (2026-11-05): while controlling the Target from the Viewer, Super+Q, Alt+F4
 
 ## Answer
 
-—
+Merged in PR #15 (2026-11-05). Verified on the real Target and in Chrome as part of the v0.1 integration run; see the PR description for evidence.
