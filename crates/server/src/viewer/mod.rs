@@ -1,4 +1,4 @@
-//! The Viewer's WebSocket: live JPEG frames out (paced by acks), human input and Hand back in.
+//! The Viewer's WebSocket: live JPEG frames out (a bounded window of unacked frames), human input and Hand back in.
 //! Input is read by its own task, so a frame stuck on a slow link never delays input or the
 //! release of held keys.
 
@@ -6,6 +6,9 @@ mod held;
 mod human;
 mod protocol;
 mod watch;
+mod window;
+#[cfg(test)]
+mod sim;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,8 +33,9 @@ use tokio::time::{Instant, sleep_until};
 use crate::auth::Access;
 use human::Human;
 use protocol::{ClientMsg, ServerMsg};
+use window::Window;
 
-/// At most this many frames per second per Viewer; acks slow it further on a slow link.
+/// At most this many frames per second per Viewer; the in-flight window slows it further on a slow link.
 const MAX_FPS: u64 = 20;
 const QUALITY: u8 = 75;
 
@@ -59,7 +63,8 @@ pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, Extension(access)
 
 /// What the input task tells the frame loop.
 enum Inbound {
-    Ack,
+    /// The Viewer drew frame `seq` (`None` from a Viewer that does not say which).
+    Ack(Option<u64>),
     /// Input `id` was applied while `seq` was the newest frame: the next newer frame reports it.
     Applied { id: u64, seq: u64 },
 }
@@ -97,14 +102,20 @@ async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()
     let initial = control_msg(*control.borrow_and_update(), viewer);
     send(&mut tx, &initial).await?;
     let mut dirty = true; // a frame newer than the last one sent may exist
-    let mut awaiting_ack = false;
+    let epoch = Instant::now();
+    let mut window = Window::default();
     let mut next_send = Instant::now();
     let mut pending: Option<(u64, u64)> = None;
 
     loop {
         tokio::select! {
             msg = inbound.recv() => match msg {
-                Some(Inbound::Ack) => awaiting_ack = false,
+                Some(Inbound::Ack(seq)) => {
+                    let _ = match seq {
+                        Some(seq) => window.ack(seq),
+                        None => window.ack_oldest(),
+                    };
+                }
                 Some(Inbound::Applied { id, seq }) => pending = Some((id, seq)),
                 None => break,
             },
@@ -127,7 +138,8 @@ async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => break,
             },
-            () = sleep_until(next_send), if dirty && !awaiting_ack => {
+            () = sleep_until(next_send), if dirty && window.has_room() => {
+                let started = Instant::now();
                 dirty = false;
                 let Some(frame) = frames.borrow_and_update().clone() else { continue };
                 let after_input = match pending {
@@ -137,9 +149,11 @@ async fn serve(socket: WebSocket, hub: Hub, access: Access) -> anyhow::Result<()
                 let jpeg = encode(frame.clone()).await?;
                 let header = ServerMsg::Frame { seq: frame.seq, width: frame.size.width, height: frame.size.height, after_input };
                 send(&mut tx, &header).await?;
+                let (bytes, sent_at) = (jpeg.len(), epoch.elapsed());
                 tx.send(Message::Binary(jpeg.into())).await?;
-                awaiting_ack = true;
-                next_send = Instant::now() + interval;
+                window.sent(frame.seq, bytes, sent_at);
+                // Paced from the start of the encode, so encode time does not lower the frame cap.
+                next_send = started + interval;
             }
         }
     }
@@ -166,7 +180,7 @@ async fn read_input(mut rx: SplitStream<WebSocket>, mut human: Human, inbound: m
                     }
                 };
                 let report = match serde_json::from_str::<ClientMsg>(&text) {
-                    Ok(ClientMsg::Ack) => Some(Inbound::Ack),
+                    Ok(ClientMsg::Ack { seq }) => Some(Inbound::Ack(seq)),
                     Ok(msg) => match human.apply(msg).await {
                         Ok(Some(id)) => Some(Inbound::Applied { id, seq: latest_seq(&frames) }),
                         Ok(None) => None,

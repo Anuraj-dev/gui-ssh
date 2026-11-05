@@ -8,7 +8,8 @@ import { ActionLog } from "./actionlog.js";
 import { parseAgentAction } from "./action.js";
 import { Overlay } from "./overlay.js";
 import { WATCH_LABEL, driverText, parseHello } from "./session.js";
-import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
+import { FrameDrawer } from "./frames.js";
+import type { ClientMsg, FrameHeader, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#screen")!;
@@ -102,10 +103,25 @@ function connect(): void {
   const ws = new WebSocket(url);
   ws.binaryType = "blob";
   socket = ws;
-  // Each frame header is followed by exactly one binary JPEG message.
-  let header: Extract<ServerMsg, { type: "frame" }> | undefined;
+  // Each frame header is followed by exactly one binary JPEG message; several frames may be in flight.
+  let header: FrameHeader | undefined;
+  const drawer = new FrameDrawer<ImageBitmap>({
+    decode: (blob) => createImageBitmap(blob),
+    draw: (bitmap, frame) => {
+      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+      }
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      stats.frameDrawn(frame?.after_input);
+    },
+    ack: (seq) => {
+      if (seq !== undefined && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ack", seq } satisfies ClientMsg));
+    },
+  });
 
-  ws.onmessage = async (event) => {
+  ws.onmessage = (event) => {
     if (typeof event.data === "string") {
       const msg = JSON.parse(event.data) as ServerMsg;
       if (msg.type === "hello") setWatchOnly(parseHello(msg)?.watchOnly ?? false);
@@ -116,15 +132,7 @@ function connect(): void {
     }
     const frame = header;
     header = undefined;
-    const bitmap = await createImageBitmap(event.data as Blob);
-    if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-    }
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    stats.frameDrawn(frame?.after_input);
-    ws.send(JSON.stringify({ type: "ack" } satisfies ClientMsg));
+    drawer.push(event.data as Blob, frame);
   };
   let opened = false;
   ws.onopen = () => (opened = true);

@@ -10,7 +10,7 @@ export type InputMsg =
 /** Sent while keys or buttons are held, so the daemon can tell a held key from a dead link. */
 export type KeepaliveMsg = { type: "keepalive" };
 
-export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "take_control" } | { type: "ack" };
+export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "take_control" } | { type: "ack"; seq: number };
 
 /** Who is driving, from this Viewer's point of view. */
 export type Holder = "agent" | "you" | "other_viewer";
@@ -40,8 +40,18 @@ export interface AgentAction {
   at_ms: number;
 }
 
+/** Header of a frame; one binary JPEG message follows it. */
+export interface FrameHeader {
+  type: "frame";
+  seq: number;
+  /** The Target's frame size; pointer positions are normalized over it. */
+  width: number;
+  height: number;
+  after_input?: number;
+}
+
 export type ServerMsg =
   | { type: "hello"; watch_only: boolean }
   | { type: "control"; holder: Holder }
   | ({ type: "action" } & AgentAction)
-  | { type: "frame"; seq: number; width: number; height: number; after_input?: number };
+  | FrameHeader;

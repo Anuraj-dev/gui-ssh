@@ -21,8 +21,8 @@ pub enum ClientMsg {
     HandBack,
     /// Take control without an input event, when the Viewer locks the keyboard to the Target.
     TakeControl,
-    /// The Viewer drew the last frame and is ready for the next.
-    Ack,
+    /// The Viewer drew frame `seq`; the daemon may send another. Several frames are in flight at once.
+    Ack { seq: Option<u64> },
     /// Sent while keys or buttons are held, so the daemon can tell a held key from a dead link.
     Keepalive,
 }
@@ -81,6 +81,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"hand_back"}"#).unwrap(), ClientMsg::HandBack);
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"keepalive"}"#).unwrap(), ClientMsg::Keepalive);
         assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"take_control"}"#).unwrap(), ClientMsg::TakeControl);
+        assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"ack","seq":12}"#).unwrap(), ClientMsg::Ack { seq: Some(12) });
+        assert_eq!(serde_json::from_str::<ClientMsg>(r#"{"type":"ack"}"#).unwrap(), ClientMsg::Ack { seq: None });
         assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"teleport"}"#).is_err());
     }
 
