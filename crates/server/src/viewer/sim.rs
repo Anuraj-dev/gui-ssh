@@ -1,9 +1,7 @@
 //! Deterministic simulation of the frame path over a delayed, rate-limited link, in virtual time:
 //! the compositor delivers frames at 35 fps, the daemon encodes and sends under the real [`Window`],
 //! pacing rule and [`Adapter`], the link serializes bytes and delays them, the Viewer decodes and
-//! acks. It compares stop-and-wait with the pipelined window and fixed with adaptive quality; the
-//! numbers are in `docs/decisions.md`. The probes in `.scratch/gui-ssh/research/27-probe` measure
-//! the real thing.
+//! acks. It compares stop-and-wait with the pipelined window and fixed with adaptive quality.
 
 use std::time::Duration;
 

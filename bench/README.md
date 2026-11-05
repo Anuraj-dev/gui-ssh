@@ -1,12 +1,12 @@
 # Setup-task benchmark
 
-Repeatable setup tasks for the v0.2 success measure (ticket 24): can a coding Agent
+Repeatable setup tasks for the v0.2 success measure: can a coding Agent
 (headless Claude Code) configure the Target's desktop through gui-ssh? Each task has a prompt,
 a `reset` that puts the Target in a known "not done" state, a `check` that reads real state
 (config files, D-Bus, process list, never screenshots), a timeout, and a `restore` that puts
 back the values captured before the run.
 
-Results so far: **pending first run.**
+Results so far: first run 2026-11-05, 10/10 GUI-only (356 s, 140 tool calls, $0.97) and 10/10 with `--ssh` (184 s, 62 tool calls, $0.43).
 
 ## Requirements
 

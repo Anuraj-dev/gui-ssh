@@ -227,7 +227,7 @@ For after-the-fact review, the daemon appends every Agent action to
 
 `ts` is UTC (RFC 3339, the daemon's clock); `kind`, `outcome`, `points` (fractions of the frame) and `label` are the
 same as the Viewer's Agent actions log. Typed text is cut to 40 characters plus `…(N chars)` like everywhere else,
-but it is **not masked**: a password the Agent types is written to this file (masking is ticket 26). Only actions
+but it is **not masked**: a password the Agent types is written to this file (masking is not built yet). Only actions
 made through the running daemon's `/mcp` are recorded, not `gui-ssh act`.
 
 - When the file reaches about 10 MiB it is renamed to `actions.jsonl.1` (replacing the previous one) and a new
