@@ -1,6 +1,7 @@
 //! Viewer WebSocket messages. JSON text both ways; each `frame` message is followed by one
 //! binary message holding that frame's JPEG.
 
+use gui_ssh_agent::AgentEvent;
 use gui_ssh_control::Holder;
 use serde::{Deserialize, Serialize};
 
@@ -59,10 +60,14 @@ pub enum ServerMsg {
         #[serde(skip_serializing_if = "Option::is_none")]
         after_input: Option<u64>,
     },
+    /// The Agent did (or was refused) something; points are fractions of the frame.
+    Action(AgentEvent),
 }
 
 #[cfg(test)]
 mod tests {
+    use gui_ssh_agent::{ActionKind, Outcome};
+
     use super::*;
 
     #[test]
@@ -83,5 +88,20 @@ mod tests {
         assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"frame","seq":3,"width":1920,"height":1080}"#);
         let c = ServerMsg::Control { holder: Holder::OtherViewer.into() };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"type":"control","holder":"other_viewer"}"#);
+    }
+
+    #[test]
+    fn serializes_agent_action() {
+        let event = AgentEvent {
+            kind: ActionKind::Drag,
+            outcome: Outcome::Done,
+            points: vec![[0.1, 0.2], [0.5, 0.5]],
+            label: "drag".into(),
+            at_ms: 1700,
+        };
+        assert_eq!(
+            serde_json::to_string(&ServerMsg::Action(event)).unwrap(),
+            r#"{"type":"action","kind":"drag","outcome":"done","points":[[0.1,0.2],[0.5,0.5]],"label":"drag","at_ms":1700}"#
+        );
     }
 }

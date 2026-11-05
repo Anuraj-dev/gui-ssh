@@ -14,6 +14,10 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
 
+use crate::events::Activity;
+
+mod reported;
+
 const SHOT_QUALITY: u8 = 85;
 pub(crate) const FRAME_WAIT: Duration = Duration::from_secs(5);
 /// Pause between pointer events so apps see hover, press, and release as distinct.
@@ -60,22 +64,23 @@ pub struct Desktop {
     input: Input,
     control: Control,
     busy: Arc<Mutex<()>>,
+    activity: Activity,
 }
 
 impl Desktop {
     pub fn new(frames: Frames, input: Input, control: Control) -> Self {
-        Self { frames, input, control, busy: Arc::default() }
+        Self { frames, input, control, busy: Arc::default(), activity: Activity::default() }
     }
 
     /// The whole screen, downscaled to fit [`MAX_SHOT`]. Allowed while the human has control.
-    pub async fn screenshot(&self) -> Result<Shot> {
+    async fn screenshot_raw(&self) -> Result<Shot> {
         let frame = self.frame().await?;
         let size = fit_within(frame.size, MAX_SHOT);
         encode(frame, None, size).await
     }
 
     /// Region `[x0, y0, x1, y1]` of the last screenshot, at up to full screen resolution.
-    pub async fn zoom(&self, region: [i64; 4]) -> Result<Shot> {
+    async fn zoom_raw(&self, region: [i64; 4]) -> Result<Shot> {
         let frame = self.frame().await?;
         // Zoom only maps shot -> frame, so the screen rect is irrelevant here.
         let any_screen = ScreenRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
@@ -84,12 +89,12 @@ impl Desktop {
         encode(frame, Some(crop), size).await
     }
 
-    pub async fn mouse_move(&self, at: [i64; 2]) -> Result<()> {
+    async fn mouse_move_raw(&self, at: [i64; 2]) -> Result<()> {
         let _busy = self.busy.lock().await;
         self.move_to(at).await
     }
 
-    pub async fn click(&self, button: Button, at: [i64; 2], count: u32) -> Result<()> {
+    async fn click_raw(&self, button: Button, at: [i64; 2], count: u32) -> Result<()> {
         let _busy = self.busy.lock().await;
         self.move_to(at).await?;
         sleep(SETTLE).await;
@@ -103,7 +108,7 @@ impl Desktop {
         Ok(())
     }
 
-    pub async fn drag(&self, from: [i64; 2], to: [i64; 2]) -> Result<()> {
+    async fn drag_raw(&self, from: [i64; 2], to: [i64; 2]) -> Result<()> {
         let _busy = self.busy.lock().await;
         let mapper = self.mapper().await?;
         let start = mapper.shot_to_screen(from[0], from[1])?;
@@ -132,7 +137,7 @@ impl Desktop {
     }
 
     /// Types `text` literally. Every character is checked against the layout before any is sent.
-    pub async fn type_text(&self, text: &str) -> Result<()> {
+    async fn type_text_raw(&self, text: &str) -> Result<()> {
         let _busy = self.busy.lock().await;
         let strokes = self.input.layout()?.strokes_for_text(text)?;
         for stroke in &strokes {
@@ -145,7 +150,7 @@ impl Desktop {
 
     /// Presses xdotool-style combos, e.g. `ctrl+s` or `ctrl+a BackSpace` (space-separated
     /// combos are pressed in sequence).
-    pub async fn key(&self, spec: &str) -> Result<()> {
+    async fn key_raw(&self, spec: &str) -> Result<()> {
         let _busy = self.busy.lock().await;
         let layout = self.input.layout()?;
         let combos = spec.split_whitespace().map(|c| layout.combo(c)).collect::<Result<Vec<_>, _>>()?;
@@ -161,7 +166,7 @@ impl Desktop {
         Ok(())
     }
 
-    pub async fn scroll(&self, at: [i64; 2], direction: ScrollDirection, amount: u32) -> Result<()> {
+    async fn scroll_raw(&self, at: [i64; 2], direction: ScrollDirection, amount: u32) -> Result<()> {
         if !(1..=MAX_SCROLL).contains(&amount) {
             bail!("scroll_amount must be 1..={MAX_SCROLL}, got {amount}");
         }
