@@ -95,7 +95,7 @@ impl Human {
                 if !self.holds_control() {
                     self.held.clear();
                     if self.control.human_input(self.viewer) {
-                        self.input.release_all();
+                        let _ = self.input.release_all().await;
                         tracing::info!(viewer = self.viewer, "human took control by locking the keyboard in the Viewer");
                     }
                 }
