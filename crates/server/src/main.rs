@@ -3,6 +3,7 @@
 mod act;
 mod auth;
 mod guard;
+mod install;
 mod serve;
 mod session;
 mod snapshot;
@@ -43,6 +44,17 @@ enum Command {
         #[arg(required = true)]
         actions: Vec<String>,
     },
+    /// Install the daemon for this user on the Target: binary, Viewer, desktop file, systemd unit.
+    Install {
+        /// Built Viewer to copy (must contain index.html).
+        #[arg(long, default_value = "web/dist")]
+        web_dir: PathBuf,
+        /// Also enable the service so it starts with the graphical session.
+        #[arg(long)]
+        enable: bool,
+    },
+    /// Remove what `install` wrote (keeps the auth token and the portal grant).
+    Uninstall,
 }
 
 #[tokio::main]
@@ -63,5 +75,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Act { actions } => act::run(&actions).await,
+        Command::Install { web_dir, enable } => install::install(&web_dir, enable),
+        Command::Uninstall => install::uninstall(),
     }
 }
