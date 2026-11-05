@@ -1,0 +1,10 @@
+import { Viewer, Mcp, getToken, sleep } from "./lib.mjs";
+const base = process.argv[2] ?? "http://127.0.0.1:7878";
+const token = getToken();
+const v = await new Viewer(base, token).open();
+await sleep(2500);
+console.log("control:", v.control, "frames:", v.frames.length, v.frames.slice(0, 3).map(({ t, hash, ...r }) => r));
+const m = await new Mcp(base, token).init();
+const r = await m.call("wait", { duration: 0.2, until_change: false });
+console.log("wait ms", r.ms.toFixed(0), "bytes", r.bytes, JSON.stringify(r.result).slice(0, 80));
+await m.close(); v.close();
