@@ -16,6 +16,7 @@ gui-ssh-capture = { path = "crates/capture" }
 gui-ssh-input = { path = "crates/input" }
 gui-ssh-agent = { path = "crates/agent" }
 gui-ssh-clipboard = { path = "crates/clipboard" }
+gui-ssh-a11y = { path = "crates/a11y" }
 
 anyhow = "1"
 thiserror = "2"

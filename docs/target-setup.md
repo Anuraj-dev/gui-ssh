@@ -273,6 +273,36 @@ Limits: text the Agent wrote disappears when the daemon exits (the portal sessio
 Target's clipboard manager (Klipper) may keep a copy of anything pasted or written, including Viewer pastes; there is
 no flag to widen the Agent's read policy yet.
 
+## Accessibility tools (`ui_tree`, `ui_find`, `ui_act`, `ui_text`)
+
+The Agent can read a window's controls by role and name and press them without guessing pixels. This uses AT-SPI
+(the desktop accessibility bus) plus a throwaway KWin script for window positions. Nothing to install on Fedora KDE.
+
+- **Switch.** Apps only publish a tree when `org.a11y.Status IsEnabled` is true. The daemon sets it at startup and
+  logs `accessibility was off: set org.a11y.Status IsEnabled=true` (or `already enabled`). To set it by hand:
+  `busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true`. It is a per-user session
+  setting that stays until logout.
+- **Apps started earlier.** Qt and Firefox apps that were already running registered when the switch was flipped
+  (observed in the research rig); GTK apps were not tested that way, and other toolkits may only read the switch at
+  launch. If an app shows up empty in `ui_tree`, restart it after enabling. For Qt,
+  `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` in the app's environment also forces it.
+- **Cost.** With accessibility on, apps keep an extra tree up to date. The reference Target (Fedora 43) showed no
+  visible slowdown; leave it off (`... IsEnabled b false`) if an app misbehaves.
+- **Chrome / Chromium** expose no tree unless started with `--force-renderer-accessibility`; until then `ui_tree`
+  returns a one-line window. Use screenshots there.
+- **Boxes.** Wayland clients cannot know where their window is, so the daemon asks KWin (`workspace.windowList()`
+  from a short-lived KWin script that calls back to a D-Bus service the daemon owns, named
+  `org.guissh.Windows.p<pid>`). If KWin cannot say, elements are listed with `no-box` rather than a wrong box.
+  Layer-shell surfaces (the Plasma panel and desktop) have no KWin window, so they get no boxes either.
+- **Ids** (`e1`, `e2`, ...) belong to the latest `ui_tree`/`ui_find` of a window. Asking again for the same window
+  retires its older ids with an error that says so; they are never reused.
+- **Limits.** A snapshot visits at most 4000 nodes, depth 30, within 8 s, skips zero-size and not-showing
+  subtrees, and clips boxes to the window. Output is capped at about 16000 characters; truncation is stated in
+  the last line. A typical Qt/GTK window takes 20 to 100 ms.
+- **Takeover.** `ui_act` is input like a click: it is refused while you hold control, and shows in the overlay and
+  the Agent actions log as `Press "Save"` with a marker at the element when its box is known. An element with no
+  action is clicked at its centre through the normal click, which is what the Viewer then shows.
+
 ## Input reliability
 
 While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears no keepalive, key, or

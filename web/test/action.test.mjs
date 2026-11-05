@@ -9,6 +9,13 @@ test("a well-formed action message parses", () => {
   assert.deepEqual(parseAgentAction({ type: "action", ...click }), click);
 });
 
+test("an accessibility action parses, gets a marker, and logs its label", () => {
+  const press = { kind: "ui_act", outcome: "done", points: [[0.5, 0.5]], label: 'Press "Seven"', at_ms: 1 };
+  assert.deepEqual(parseAgentAction(press), press);
+  assert.equal(hasMarker(press), true);
+  assert.equal(entryText(press), 'Press "Seven"');
+});
+
 test("malformed action messages are rejected", () => {
   assert.equal(parseAgentAction(null), undefined);
   assert.equal(parseAgentAction({ ...click, kind: "teleport" }), undefined);

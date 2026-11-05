@@ -30,7 +30,8 @@ export type ActionKind =
   | "screenshot"
   | "zoom"
   | "clipboard_read"
-  | "clipboard_write";
+  | "clipboard_write"
+  | "ui_act";
 
 /** `refused`: the human has control, so the input was not sent. `failed`: any other error. */
 export type ActionOutcome = "done" | "refused" | "failed";

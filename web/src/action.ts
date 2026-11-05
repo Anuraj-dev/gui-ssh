@@ -7,7 +7,7 @@ export const LOG_LIMIT = 50;
 
 const KINDS: readonly ActionKind[] = [
   "mouse_move", "left_click", "right_click", "double_click", "drag",
-  "type", "key", "scroll", "screenshot", "zoom", "clipboard_read", "clipboard_write",
+  "type", "key", "scroll", "screenshot", "zoom", "clipboard_read", "clipboard_write", "ui_act",
 ];
 const OUTCOMES: readonly ActionOutcome[] = ["done", "refused", "failed"];
 /** Looking, not acting: logged without a marker. */

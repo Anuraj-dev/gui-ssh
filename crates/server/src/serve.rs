@@ -40,6 +40,9 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
     let mcp_shutdown = config.cancellation_token.clone();
     let desktop = session.desktop();
     let mcp_desktop = desktop.clone();
+    // Turn accessibility on now so the first ui_* call is quick; apps started earlier may need a restart to appear.
+    let warm = desktop.clone();
+    tokio::spawn(async move { warm.enable_accessibility().await });
     let mcp = StreamableHttpService::new(
         move || Ok(AgentSurface::new(mcp_desktop.clone())),
         Arc::new(LocalSessionManager::default()),

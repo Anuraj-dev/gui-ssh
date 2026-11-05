@@ -35,6 +35,8 @@ pub enum ActionKind {
     Zoom,
     ClipboardRead,
     ClipboardWrite,
+    /// An accessibility action (`DoAction`) on a UI element, not a pointer event.
+    UiAct,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -86,6 +88,8 @@ pub enum Action<'a> {
     ClipboardRead,
     /// Labelled with a short preview of the text.
     ClipboardWrite(&'a str),
+    /// `at` is the element's centre in screenshot pixels, when it could be placed.
+    Ui { at: Option<[i64; 2]>, label: &'a str },
 }
 
 impl Action<'_> {
@@ -110,6 +114,7 @@ impl Action<'_> {
             Self::ClipboardWrite(text) => {
                 (ActionKind::ClipboardWrite, vec![], format!("write clipboard: {}", preview(text)))
             }
+            Self::Ui { at, label } => (ActionKind::UiAct, at.map_or_else(Vec::new, |p| vec![norm(&p)]), (*label).to_owned()),
         };
         let points = points.into_iter().collect::<Option<Vec<_>>>().unwrap_or_default();
         AgentEvent { kind, outcome, points, label, at_ms }
@@ -242,6 +247,15 @@ mod tests {
     fn without_a_frame_size_there_are_no_points() {
         let e = Action::Drag { from: [1, 1], to: [2, 2] }.event(None, Outcome::Refused, 0);
         assert!(e.points.is_empty());
+    }
+
+    #[test]
+    fn ui_action_marks_the_element_centre_when_it_was_placed() {
+        let placed = ev(Action::Ui { at: Some([640, 360]), label: "Press \"Seven\"" }, Outcome::Done);
+        assert_eq!((placed.kind, placed.label.as_str()), (ActionKind::UiAct, "Press \"Seven\""));
+        assert_eq!(placed.points, vec![[640.5 / 1280.0, 360.5 / 720.0]]);
+        assert!(ev(Action::Ui { at: None, label: "x" }, Outcome::Failed).points.is_empty());
+        assert_eq!(serde_json::to_string(&placed.kind).unwrap(), "\"ui_act\"");
     }
 
     #[test]
