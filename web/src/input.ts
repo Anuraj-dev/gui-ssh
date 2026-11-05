@@ -3,6 +3,8 @@
 // Holding Esc for HAND_BACK_HOLD_MS hands control back and never reaches the Target.
 // While anything is held a keepalive runs, so the daemon can let go if this page goes silent.
 
+import { LOCK_HOTKEY } from "./hotkey.js";
+import { normalizedPoint } from "./frame.js";
 import type { InputMsg, KeepaliveMsg } from "./protocol.js";
 
 /** Browser wheel pixels per notch (Chrome reports ±100 for one mouse-wheel step). */
@@ -12,11 +14,30 @@ const HAND_BACK_HOLD_MS = 1000;
 /** Well inside the daemon's silence limit (crates/server/src/viewer/held.rs). */
 const KEEPALIVE_MS = 150;
 
+/** The parts of a KeyboardEvent the capture needs. */
+export interface KeyLike {
+  code: string;
+  repeat: boolean;
+  preventDefault(): void;
+}
+
+export interface InputCapture {
+  keyDown(e: KeyLike): void;
+  keyUp(e: KeyLike): void;
+  /** Sends the release for every key and button held, and cancels a pending Esc hold. */
+  releaseAll(): void;
+}
+
+/**
+ * `isLocked` is true while the keyboard is locked to the Target: Esc is then an ordinary key,
+ * because the Esc hold-to-hand-back gesture would eat the Target's Escape.
+ */
 export function captureInput(
   canvas: HTMLCanvasElement,
   send: (msg: InputMsg | KeepaliveMsg) => void,
   handBack: () => void,
-): void {
+  isLocked: () => boolean = () => false,
+): InputCapture {
   let id = 0;
   const next = () => ++id;
   const held = new Set<string>();
@@ -38,8 +59,7 @@ export function captureInput(
   let escTimer: ReturnType<typeof setTimeout> | undefined;
 
   const point = (e: MouseEvent) => {
-    const r = canvas.getBoundingClientRect();
-    lastPoint = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    lastPoint = normalizedPoint(canvas.getBoundingClientRect(), canvas.width, canvas.height, e.clientX, e.clientY);
     return lastPoint;
   };
 
@@ -78,10 +98,11 @@ export function captureInput(
 
   // Physical key codes, so the Target's own layout decides the character. The Target repeats
   // held keys itself, so browser auto-repeat is ignored.
-  canvas.addEventListener("keydown", (e) => {
+  const keyDown = (e: KeyLike) => {
     e.preventDefault();
-    if (e.repeat) return;
-    if (e.code === "Escape") {
+    // The lock hotkey belongs to the Viewer and never reaches the Target.
+    if (e.code === LOCK_HOTKEY || e.repeat) return;
+    if (e.code === "Escape" && !isLocked()) {
       escTimer = setTimeout(() => {
         escTimer = undefined;
         handBack();
@@ -91,10 +112,11 @@ export function captureInput(
     held.add(e.code);
     updateKeepalive();
     send({ type: "key", code: e.code, down: true, id: next() });
-  });
-  canvas.addEventListener("keyup", (e) => {
+  };
+  const keyUp = (e: KeyLike) => {
     e.preventDefault();
-    if (e.code === "Escape") {
+    if (e.code === LOCK_HOTKEY) return;
+    if (e.code === "Escape" && !held.has(e.code)) {
       // Released before the hold completed: it was a tap, meant for the Target.
       if (escTimer !== undefined) {
         clearTimeout(escTimer);
@@ -107,9 +129,10 @@ export function captureInput(
     held.delete(e.code);
     updateKeepalive();
     send({ type: "key", code: e.code, down: false, id: next() });
-  });
-  // Input released while the page lacked focus would otherwise stay held on the Target.
-  canvas.addEventListener("blur", () => {
+  };
+  canvas.addEventListener("keydown", (e) => keyDown(e));
+  canvas.addEventListener("keyup", (e) => keyUp(e));
+  const releaseAll = () => {
     clearTimeout(escTimer);
     escTimer = undefined;
     for (const code of held) send({ type: "key", code, down: false, id: next() });
@@ -117,5 +140,8 @@ export function captureInput(
     for (const button of heldButtons) send({ type: "button", button, down: false, ...lastPoint, id: next() });
     heldButtons.clear();
     updateKeepalive();
-  });
+  };
+  // Input released while the page lacked focus would otherwise stay held on the Target.
+  canvas.addEventListener("blur", releaseAll);
+  return { keyDown, keyUp, releaseAll };
 }

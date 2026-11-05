@@ -10,7 +10,7 @@ export type InputMsg =
 /** Sent while keys or buttons are held, so the daemon can tell a held key from a dead link. */
 export type KeepaliveMsg = { type: "keepalive" };
 
-export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "ack" };
+export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "take_control" } | { type: "ack" };
 
 /** Who is driving, from this Viewer's point of view. */
 export type Holder = "agent" | "you" | "other_viewer";
