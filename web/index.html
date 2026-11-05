@@ -15,6 +15,7 @@
       <span class="lock-label lock-label-off">Lock keyboard (F1)</span>
       <span class="lock-label lock-label-on">Keyboard locked (F1)</span>
     </button>
+    <button id="log-toggle" class="log-toggle" type="button" aria-expanded="true" aria-controls="action-log">Agent actions <span id="log-count" class="log-count">0</span></button>
     <span id="stats" class="stats" title="Frames drawn per second, and time from your input to the first frame that follows it">– fps</span>
   </header>
   <div id="takeover" class="takeover" role="status" hidden>
@@ -24,7 +25,14 @@
   </div>
   <div id="auth-error" class="auth-error" role="alert" hidden></div>
   <main>
-    <canvas id="screen" tabindex="0" aria-label="Remote desktop. Click or type to take control; hold Escape for 1 second to hand back, or press F1 to lock the keyboard to the Target."></canvas>
+    <div class="stage">
+      <canvas id="screen" tabindex="0" aria-label="Remote desktop. Click or type to take control; hold Escape for 1 second to hand back, or press F1 to lock the keyboard to the Target."></canvas>
+      <div id="overlay" class="overlay" aria-hidden="true"></div>
+    </div>
+    <aside id="action-log" class="action-log" aria-label="Agent actions">
+      <ol id="log-list" class="log-list"></ol>
+      <p class="log-empty">No Agent actions yet.</p>
+    </aside>
   </main>
   <div id="lock-pill" class="lock-pill" role="status" data-visible="false" hidden></div>
   <script type="module" src="viewer.js"></script>

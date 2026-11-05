@@ -16,9 +16,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
+use gui_ssh_agent::Activity;
 use gui_ssh_capture::{Frame, Frames};
 use gui_ssh_control::{Control, Controller, ViewerId};
 use gui_ssh_input::Input;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
@@ -37,6 +39,7 @@ pub struct Hub {
     pub frames: Frames,
     pub input: Input,
     pub control: Control,
+    pub activity: Activity,
 }
 
 pub async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(hub): State<Hub>) -> Response {
@@ -73,6 +76,7 @@ async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
     let (mut tx, rx) = socket.split();
     let mut frames = hub.frames.clone();
     let mut control = hub.control.subscribe();
+    let mut activity = hub.activity.subscribe();
     let interval = Duration::from_millis(1000 / MAX_FPS);
 
     let (inbound_tx, mut inbound) = mpsc::unbounded_channel();
@@ -106,6 +110,12 @@ async fn serve(socket: WebSocket, hub: Hub) -> anyhow::Result<()> {
                 let msg = control_msg(*control.borrow_and_update(), viewer);
                 send(&mut tx, &msg).await?;
             }
+            event = activity.recv() => match event {
+                Ok(event) => send(&mut tx, &ServerMsg::Action(event)).await?,
+                // A stalled link skips old Agent actions rather than delaying frames.
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            },
             () = sleep_until(next_send), if dirty && !awaiting_ack => {
                 dirty = false;
                 let Some(frame) = frames.borrow_and_update().clone() else { continue };

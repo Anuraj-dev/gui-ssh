@@ -19,6 +19,7 @@ gui-ssh-input.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

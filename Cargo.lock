@@ -760,6 +760,7 @@ dependencies = [
  "gui-ssh-input",
  "rmcp",
  "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]

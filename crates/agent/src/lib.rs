@@ -2,8 +2,10 @@
 
 mod actions;
 mod change;
+mod events;
 mod mcp;
 mod wait;
 
 pub use actions::{Desktop, ScrollDirection, Shot};
+pub use events::{ActionKind, Activity, AgentEvent, Outcome};
 pub use mcp::AgentSurface;

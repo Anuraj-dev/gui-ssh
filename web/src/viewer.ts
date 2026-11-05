@@ -4,6 +4,9 @@ import { NOT_AUTHORIZED, isRejected, loadToken, wsUrl } from "./auth.js";
 import { captureInput } from "./input.js";
 import { KeyboardLock } from "./lock.js";
 import { bindLockUi } from "./lockui.js";
+import { ActionLog } from "./actionlog.js";
+import { parseAgentAction } from "./action.js";
+import { Overlay } from "./overlay.js";
 import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
 
@@ -17,6 +20,13 @@ const lockButton = document.querySelector<HTMLButtonElement>("#lock-toggle")!;
 const lockPill = document.querySelector<HTMLElement>("#lock-pill")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
 const authError = document.querySelector<HTMLElement>("#auth-error")!;
+const overlay = new Overlay(document.querySelector<HTMLElement>("#overlay")!, canvas);
+const actionLog = new ActionLog(
+  document.querySelector<HTMLElement>("#action-log")!,
+  document.querySelector<HTMLButtonElement>("#log-toggle")!,
+  document.querySelector<HTMLOListElement>("#log-list")!,
+  document.querySelector<HTMLElement>("#log-count")!,
+);
 
 const stats = new Stats();
 (window as unknown as { guiSsh: { stats: Stats } }).guiSsh = { stats };
@@ -49,6 +59,13 @@ function showControl(holder: Holder | undefined): void {
   document.title = `${holder === undefined ? "Disconnected" : text} · gui-ssh`;
 }
 
+function showAgentAction(msg: unknown): void {
+  const action = parseAgentAction(msg);
+  if (!action) return;
+  overlay.show(action);
+  actionLog.add(action);
+}
+
 function handBack(): void {
   // Release held keys while this Viewer still holds control, then give it up.
   lock.exit("hand-back");
@@ -76,6 +93,7 @@ function connect(): void {
     if (typeof event.data === "string") {
       const msg = JSON.parse(event.data) as ServerMsg;
       if (msg.type === "control") showControl(msg.holder);
+      else if (msg.type === "action") showAgentAction(msg);
       else header = msg;
       return;
     }

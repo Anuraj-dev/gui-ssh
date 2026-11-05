@@ -80,6 +80,12 @@ main {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
 }
@@ -136,3 +142,161 @@ body[data-holder="other_viewer"] canvas { outline: 3px solid var(--human); }
 .lock-pill[hidden] { display: none; }
 /* Fullscreen: the frame fills the screen, letterboxed (input maps through frame.ts). */
 :fullscreen canvas { width: 100%; height: 100%; object-fit: contain; }
+
+/* Agent actions over the video. The layer is sized to the canvas by overlay.ts and never takes
+   pointer events, so a click still reaches the canvas and takes control. Marks carry their own
+   light and dark outlines so they read over any desktop content. */
+:root {
+  --mark: #5aa9ff;
+  --mark-right: #c59bff;
+  --mark-refused: #ff6b6b;
+  --mark-light: rgba(255, 255, 255, 0.92);
+  --mark-dark: rgba(10, 12, 16, 0.75);
+  --mark-ms: 1000ms;
+}
+.overlay {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mark, .anchor { position: absolute; width: 0; height: 0; }
+.mark { --c: var(--mark); }
+.mark-right_click { --c: var(--mark-right); }
+.mark.refused { --c: var(--mark-refused); }
+.mark i { position: absolute; display: block; }
+.ring {
+  width: 44px;
+  height: 44px;
+  border: 3px solid var(--c);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--mark-light), inset 0 0 0 1.5px var(--mark-dark);
+  transform: translate(-50%, -50%);
+  animation: ring var(--mark-ms) ease-out forwards;
+}
+.ring.second { animation-delay: 140ms; opacity: 0; }
+.mark-right_click .ring { border-style: dashed; }
+.mark.refused .ring { border-style: dotted; }
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px var(--mark-light);
+  transform: translate(-50%, -50%);
+  animation: fade var(--mark-ms) ease-out forwards;
+}
+.pointer {
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 18px;
+  animation: fade var(--mark-ms) ease-out forwards;
+}
+.pointer svg { display: block; fill: var(--c); stroke: var(--mark-light); stroke-width: 1.5; paint-order: stroke; }
+.drag { position: absolute; left: 0; top: 0; animation: fade var(--mark-ms) ease-out forwards; }
+.drag .line {
+  left: 0;
+  top: -1.5px;
+  height: 3px;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px var(--mark-light);
+  transform-origin: 0 50%;
+}
+.drag .head {
+  left: -14px;
+  top: -8px;
+  width: 0;
+  height: 0;
+  border-left: 14px solid var(--c);
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  filter: drop-shadow(0 0 1.5px var(--mark-light)) drop-shadow(0 0 1px var(--mark-light));
+  transform-origin: 100% 50%;
+}
+.drag .origin {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1.5px var(--mark-light);
+  transform: translate(-50%, -50%);
+}
+.tag {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  max-width: 280px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: rgba(15, 17, 21, 0.9);
+  color: #e8ebf0;
+  font: 12px/1.5 system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: fade-late var(--mark-ms) ease-out forwards;
+}
+.mark.refused .tag { border-color: var(--mark-refused); }
+.flip-x .tag { left: auto; right: 16px; }
+.flip-y .tag { top: auto; bottom: 16px; }
+@keyframes ring {
+  from { transform: translate(-50%, -50%) scale(0.35); opacity: 1; }
+  to { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
+}
+@keyframes fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fade-late { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ring { animation-name: fade; transform: translate(-50%, -50%); }
+}
+
+/* The Agent action log: a column beside the video, or a strip below it on a narrow window. */
+.log-toggle {
+  padding: 2px 10px;
+  border: 1px solid #343a46;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.log-toggle:hover { background: #20242c; }
+.log-toggle:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.log-toggle[aria-expanded="true"] { border-color: var(--agent); }
+.log-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.action-log {
+  flex: none;
+  width: 280px;
+  overflow-y: auto;
+  border-left: 1px solid #262a33;
+  background: var(--bar);
+  font-size: 13px;
+}
+.action-log[hidden] { display: none; }
+.log-list { margin: 0; padding: 0; list-style: none; }
+.log-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid #20242c;
+}
+.log-list time { flex: none; width: 4.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.log-list .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log-list .observation .text { color: var(--muted); }
+.log-list .badge {
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.log-list [data-outcome="refused"] .badge { color: var(--mark-refused); }
+.log-list [data-outcome="failed"] .badge { color: var(--muted); }
+.log-empty { margin: 0; padding: 12px; color: var(--muted); }
+.log-list:not(:empty) ~ .log-empty { display: none; }
+@media (max-width: 720px) {
+  main { flex-direction: column; }
+  .action-log { width: auto; max-height: 28vh; border-left: 0; border-top: 1px solid #262a33; }
+}

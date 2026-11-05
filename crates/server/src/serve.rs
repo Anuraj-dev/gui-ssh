@@ -33,12 +33,18 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
     let config = StreamableHttpServerConfig::default().enforce_origin_validation();
     let mcp_shutdown = config.cancellation_token.clone();
     let desktop = session.desktop();
+    let mcp_desktop = desktop.clone();
     let mcp = StreamableHttpService::new(
-        move || Ok(AgentSurface::new(desktop.clone())),
+        move || Ok(AgentSurface::new(mcp_desktop.clone())),
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    let hub = Hub { frames: session.frames(), input: session.input.clone(), control: session.control.clone() };
+    let hub = Hub {
+        frames: session.frames(),
+        input: session.input.clone(),
+        control: session.control.clone(),
+        activity: desktop.activity(),
+    };
     let app = Router::new()
         .nest_service("/mcp", mcp)
         .route("/ws", get(viewer::upgrade))

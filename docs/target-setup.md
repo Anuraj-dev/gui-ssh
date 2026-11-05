@@ -162,6 +162,19 @@ or at `duration` (max 10 s). Change is judged on a coarse grayscale grid (about 
 cursor or the mouse pointer is ignored; a single typed letter may be too. Thresholds are constants in
 `crates/agent/src/change.rs`. With `until_change=false` it just sleeps.
 
+## Seeing what the Agent does
+
+Every Agent action is shown in every open Viewer once it ends. The overlay on the video draws a ripple for clicks
+(dashed for right click, double ring for double click), an arrow for a drag, and a small pointer for mouse moves
+and scrolls, each with a short label, fading out in about a second. It ignores the pointer, so clicking through it
+still takes control. Input the Agent attempted while you hold control shows in red as "Refused".
+
+The **Agent actions** button in the header opens a log of the last 50 actions, newest first, with ages like
+"3 s ago"; refused and failed ones carry a badge, and screenshots and zooms appear dimmed without a marker. Typed text
+is shown up to 40 characters, then `…(N chars)`. The collapsed state is remembered per browser. The toggle never takes
+keyboard focus on click, so keys typed in the Viewer keep going to the Target. A Viewer sees only actions from after it
+connected. Ages count from when the Viewer received the action, not the Target's clock.
+
 ## Input reliability
 
 While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears no keepalive, key, or
