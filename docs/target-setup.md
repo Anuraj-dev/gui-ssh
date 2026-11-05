@@ -129,6 +129,30 @@ holder's tab closes or reloads, control stays with the human and nothing resumes
 page counts as another Viewer and can hand back. Input on the Target's own physical keyboard and mouse is not
 tracked.
 
+### Keyboard lock
+
+Without it, browser and desktop shortcuts hit the human's own machine while they drive the Target (Super+Q,
+Alt+F4, Ctrl+W, Ctrl+T). **Lock keyboard (F1)** in the Viewer header, or pressing <kbd>F1</kbd> with the Viewer tab
+focused, takes control and sends every key to the Target, including Super, Alt+Tab, Alt+F4 and Esc, until F1
+is pressed again. F1 is never forwarded to the Target. The hotkey is `LOCK_HOTKEY` in `web/src/hotkey.ts`.
+
+- It works by going fullscreen and calling `navigator.keyboard.lock()` (Chrome; the Keyboard Lock API only
+  captures keys while the page is fullscreen). On Wayland, Chrome asks the compositor to inhibit its own
+  shortcuts for the window, so binds like Super+Q should reach the page. Whether a given compositor honors that
+  (Hyprland and others) has to be tried on the human's machine. In a browser without the API, or when it
+  rejects, the Viewer still goes fullscreen and says that system shortcuts cannot be captured.
+- A pill, "Keyboard locked to Target · F1 to release", shows for about 3 s on entry; the header button keeps a
+  lock state while locked.
+- While locked, the Esc hold for Hand back is off (Esc goes to the Target). Chrome still ends fullscreen, and so
+  the lock, when Esc is held for a couple of seconds. **Hand back to agent** still works and also ends the lock.
+- The lock also ends when fullscreen ends, the tab is hidden, or the window loses focus. Every exit unlocks the
+  keyboard, leaves fullscreen, and releases the keys and buttons the Viewer holds on the Target. Control stays
+  with the human until Hand back; leaving the lock only stops capturing.
+- Fullscreen letterboxes the frame; pointer positions are mapped onto the frame, not the whole screen
+  (`web/src/frame.ts`). The header and banner stay on screen, so the frame is a little smaller than the display.
+- Entering the lock sends a `take_control` message, the one way for a Viewer to take control without an input
+  event.
+
 ## The `wait` tool
 
 `wait(duration=2, until_change=true, region=null)` replaces sleep-and-screenshot. It returns a full screenshot and

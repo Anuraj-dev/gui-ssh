@@ -2,6 +2,8 @@
 
 import { NOT_AUTHORIZED, isRejected, loadToken, wsUrl } from "./auth.js";
 import { captureInput } from "./input.js";
+import { KeyboardLock } from "./lock.js";
+import { bindLockUi } from "./lockui.js";
 import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
 
@@ -11,6 +13,8 @@ const driver = document.querySelector<HTMLElement>("#driver")!;
 const takeover = document.querySelector<HTMLElement>("#takeover")!;
 const takeoverTitle = document.querySelector<HTMLElement>("#takeover-title")!;
 const handBackButton = document.querySelector<HTMLButtonElement>("#hand-back")!;
+const lockButton = document.querySelector<HTMLButtonElement>("#lock-toggle")!;
+const lockPill = document.querySelector<HTMLElement>("#lock-pill")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
 const authError = document.querySelector<HTMLElement>("#auth-error")!;
 
@@ -46,6 +50,8 @@ function showControl(holder: Holder | undefined): void {
 }
 
 function handBack(): void {
+  // Release held keys while this Viewer still holds control, then give it up.
+  lock.exit("hand-back");
   send({ type: "hand_back" });
   canvas.blur();
 }
@@ -96,6 +102,17 @@ function connect(): void {
 }
 
 handBackButton.addEventListener("click", handBack);
-captureInput(canvas, send, handBack);
+const input = captureInput(canvas, send, handBack, () => lock.active);
+const lockUi = bindLockUi(lockButton, lockPill);
+const lock = new KeyboardLock({
+  doc: document,
+  win: window,
+  root: document.documentElement,
+  keyboard: (navigator as Navigator & { keyboard?: { lock?(): Promise<void>; unlock?(): void } }).keyboard,
+  keys: input,
+  takeControl: () => send({ type: "take_control" }),
+  ...lockUi,
+});
+lockButton.addEventListener("click", () => lock.toggle());
 setInterval(() => (statsEl.textContent = stats.summary()), 500);
 connect();
