@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use gui_ssh_agent::Desktop;
 use gui_ssh_capture::{Capture, Frames};
+use gui_ssh_clipboard::Clipboard;
 use gui_ssh_control::Control;
 use gui_ssh_input::Input;
 use gui_ssh_portal::Portal;
@@ -16,6 +17,8 @@ pub struct Session {
     capture: Capture,
     pub input: Input,
     pub control: Control,
+    /// `None` when the portal did not grant the clipboard.
+    pub clipboard: Option<Clipboard>,
 }
 
 impl Session {
@@ -25,7 +28,7 @@ impl Session {
         let capture = Capture::start(granted.pipewire_fd, granted.node_id).await?;
         let input = Input::connect(granted.eis_fd, INPUT_READY).await?;
         tracing::info!(elapsed = ?started.elapsed(), screen = ?input.screen(), "session ready");
-        Ok(Self { portal, capture, input, control: Control::new() })
+        Ok(Self { portal, capture, input, control: Control::new(), clipboard: granted.clipboard })
     }
 
     pub fn frames(&self) -> Frames {
@@ -33,7 +36,7 @@ impl Session {
     }
 
     pub fn desktop(&self) -> Desktop {
-        Desktop::new(self.frames(), self.input.clone(), self.control.clone())
+        Desktop::new(self.frames(), self.input.clone(), self.control.clone()).with_clipboard(self.clipboard.clone())
     }
 
     /// Releases anything still held, stops capture, and closes the portal session.

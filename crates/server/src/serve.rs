@@ -55,6 +55,7 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         control: session.control.clone(),
         activity: desktop.activity(),
         encoder: Default::default(),
+        clipboard: session.clipboard.clone(),
     };
     let app = Router::new()
         .nest_service("/mcp", mcp)

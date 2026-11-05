@@ -2,10 +2,12 @@
 //! once the human holds control, the next event is refused, even mid-action.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use gui_ssh_capture::{Frame, Frames};
+use gui_ssh_clipboard::Clipboard;
 use gui_ssh_control::Control;
 use gui_ssh_geometry::{MAX_SHOT, Mapper, ScreenRect, Size, fit_within};
 use gui_ssh_input::{Button, Event, Input};
@@ -16,6 +18,7 @@ use tokio::time::sleep;
 
 use crate::events::Activity;
 
+mod clipboard;
 mod reported;
 
 const SHOT_QUALITY: u8 = 85;
@@ -65,11 +68,28 @@ pub struct Desktop {
     control: Control,
     busy: Arc<Mutex<()>>,
     activity: Activity,
+    clipboard: Option<Clipboard>,
+    /// Clipboard offer number when the Agent last sent input; see `clipboard.rs`.
+    input_mark: Arc<AtomicU64>,
 }
 
 impl Desktop {
     pub fn new(frames: Frames, input: Input, control: Control) -> Self {
-        Self { frames, input, control, busy: Arc::default(), activity: Activity::default() }
+        Self {
+            frames,
+            input,
+            control,
+            busy: Arc::default(),
+            activity: Activity::default(),
+            clipboard: None,
+            input_mark: Arc::default(),
+        }
+    }
+
+    /// Gives the Agent the Target's text clipboard (`clipboard_read` / `clipboard_write`).
+    pub fn with_clipboard(mut self, clipboard: Option<Clipboard>) -> Self {
+        self.clipboard = clipboard;
+        self
     }
 
     /// The whole screen, downscaled to fit [`MAX_SHOT`]. Allowed while the human has control.

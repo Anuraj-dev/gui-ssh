@@ -6,7 +6,10 @@
 //! (see `docs/target-setup.md`). Without the grant the portal shows a dialog and [`Portal::open`]
 //! waits up to [`START_TIMEOUT`] for someone at the Target to accept it.
 
+mod clipboard;
+
 use std::os::fd::OwnedFd;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -16,6 +19,8 @@ use ashpd::desktop::remote_desktop::{
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use ashpd::desktop::{PersistMode, Session};
 use ashpd::enumflags2::BitFlags;
+use gui_ssh_clipboard::Clipboard;
+use tokio::task::JoinHandle;
 
 /// Host app id gui-ssh registers with xdg-desktop-portal; the PermissionStore grant names it.
 pub const APP_ID: &str = "dev.anuraj.GuiSsh";
@@ -25,7 +30,9 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A started session. It ends when the process exits; call [`Portal::close`] to end it earlier.
 pub struct Portal {
-    session: Session<RemoteDesktop>,
+    session: Arc<Session<RemoteDesktop>>,
+    /// Serves the clipboard; ends with the session.
+    clipboard_task: Option<JoinHandle<()>>,
 }
 
 /// What the session grants: one screen stream and one input socket.
@@ -38,6 +45,9 @@ pub struct Granted {
     pub stream_size: Option<(i32, i32)>,
     /// Socket for libei input emulation.
     pub eis_fd: OwnedFd,
+    /// The Target's text clipboard; `None` when the portal did not grant it (the daemon runs
+    /// without clipboard sync).
+    pub clipboard: Option<Clipboard>,
 }
 
 impl Portal {
@@ -52,7 +62,10 @@ impl Portal {
 
         let remote = RemoteDesktop::new().await.context("connect to RemoteDesktop portal")?;
         let screencast = Screencast::new().await.context("connect to ScreenCast portal")?;
-        let session = remote.create_session(Default::default()).await.context("create session")?;
+        let session = Arc::new(remote.create_session(Default::default()).await.context("create session")?);
+
+        // Optional: without it the session still works, just without clipboard sync.
+        let clipboard = clipboard::start(session.clone()).await;
 
         remote
             .select_devices(
@@ -93,6 +106,16 @@ impl Portal {
             bail!("portal granted devices {:?}; need pointer and keyboard", started.devices());
         }
 
+        let (clipboard, clipboard_task) = match clipboard {
+            Some((clipboard, task)) if started.is_clipboard_enabled() => (Some(clipboard), Some(task)),
+            Some((_, task)) => {
+                task.abort();
+                tracing::warn!("portal started the session without clipboard access; clipboard sync is off");
+                (None, None)
+            }
+            None => (None, None),
+        };
+
         let pipewire_fd = screencast
             .open_pipe_wire_remote(&session, Default::default())
             .await
@@ -108,11 +131,15 @@ impl Portal {
             node_id: stream.pipe_wire_node_id(),
             stream_size: stream.size(),
             eis_fd,
+            clipboard,
         };
-        Ok((Self { session }, granted))
+        Ok((Self { session, clipboard_task }, granted))
     }
 
     pub async fn close(self) -> Result<()> {
+        if let Some(task) = &self.clipboard_task {
+            task.abort();
+        }
         self.session.close().await.context("close portal session")
     }
 }

@@ -33,24 +33,28 @@ impl Desktop {
     }
 
     pub async fn click(&self, button: Button, at: [i64; 2], count: u32) -> Result<()> {
+        self.mark_input();
         let result = self.click_raw(button, at, count).await;
         self.report(Action::Click(button, at, count), &result).await;
         result
     }
 
     pub async fn drag(&self, from: [i64; 2], to: [i64; 2]) -> Result<()> {
+        self.mark_input();
         let result = self.drag_raw(from, to).await;
         self.report(Action::Drag { from, to }, &result).await;
         result
     }
 
     pub async fn type_text(&self, text: &str) -> Result<()> {
+        self.mark_input();
         let result = self.type_text_raw(text).await;
         self.report(Action::Type(text), &result).await;
         result
     }
 
     pub async fn key(&self, spec: &str) -> Result<()> {
+        self.mark_input();
         let result = self.key_raw(spec).await;
         self.report(Action::Key(spec), &result).await;
         result
@@ -59,6 +63,18 @@ impl Desktop {
     pub async fn scroll(&self, at: [i64; 2], direction: ScrollDirection, amount: u32) -> Result<()> {
         let result = self.scroll_raw(at, direction, amount).await;
         self.report(Action::Scroll { at, direction, amount }, &result).await;
+        result
+    }
+
+    pub async fn clipboard_read(&self) -> Result<String> {
+        let result = self.clipboard_read_raw().await;
+        self.report(Action::ClipboardRead, &result).await;
+        result
+    }
+
+    pub async fn clipboard_write(&self, text: &str) -> Result<()> {
+        let result = self.clipboard_write_raw(text).await;
+        self.report(Action::ClipboardWrite(text), &result).await;
         result
     }
 

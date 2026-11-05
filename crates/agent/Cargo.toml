@@ -13,6 +13,7 @@ serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 gui-ssh-capture.workspace = true
+gui-ssh-clipboard.workspace = true
 gui-ssh-control.workspace = true
 gui-ssh-geometry.workspace = true
 gui-ssh-input.workspace = true
