@@ -16,7 +16,7 @@ use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
 use crate::auth::{self, Tokens};
-use crate::{guard, token};
+use crate::{audit, guard, token};
 use crate::session::Session;
 use crate::viewer::{self, Hub};
 
@@ -45,6 +45,10 @@ pub async fn run(port: u16, web_dir: PathBuf) -> Result<()> {
         Arc::new(LocalSessionManager::default()),
         config,
     );
+    // A log that cannot start must not stop the daemon, but it must not fail silently either.
+    if let Err(e) = audit::spawn(&desktop.activity()) {
+        tracing::error!("Agent actions will not be recorded: {e:#}");
+    }
     let hub = Hub {
         frames: session.frames(),
         input: session.input.clone(),

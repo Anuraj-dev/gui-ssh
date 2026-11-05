@@ -1,6 +1,7 @@
 //! `gui-ssh` daemon entry point.
 
 mod act;
+mod audit;
 mod auth;
 mod connect;
 mod guard;
@@ -60,6 +61,8 @@ enum Command {
     },
     /// Remove what `install` wrote (keeps the auth token and the portal grant).
     Uninstall,
+    /// Print the Agent's recent actions from the audit log on this machine.
+    Log(audit::LogArgs),
     /// Run on your machine: start the daemon on a Target over ssh, forward its port, open the Viewer.
     Connect(connect::Args),
 }
@@ -85,6 +88,7 @@ async fn main() -> Result<()> {
         Command::Act { actions } => act::run(&actions).await,
         Command::Install { web_dir, enable } => install::install(&web_dir, enable),
         Command::Uninstall => install::uninstall(),
+        Command::Log(args) => audit::show(args).await,
         Command::Connect(args) => connect::run(args).await,
     }
 }

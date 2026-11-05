@@ -196,6 +196,34 @@ is shown up to 40 characters, then `…(N chars)`. The collapsed state is rememb
 keyboard focus on click, so keys typed in the Viewer keep going to the Target. A Viewer sees only actions from after it
 connected. Ages count from when the Viewer received the action, not the Target's clock.
 
+## Agent action audit log
+
+For after-the-fact review, the daemon appends every Agent action to
+`${XDG_STATE_HOME:-$HOME/.local/state}/gui-ssh/actions.jsonl` (directory 0700, file 0600), one JSON line each:
+
+```json
+{"ts":"2026-11-05T12:34:56.789Z","kind":"left_click","outcome":"done","points":[[0.50,0.42]],"label":"left click"}
+```
+
+`ts` is UTC (RFC 3339, the daemon's clock); `kind`, `outcome`, `points` (fractions of the frame) and `label` are the
+same as the Viewer's Agent actions log. Typed text is cut to 40 characters plus `…(N chars)` like everywhere else,
+but it is **not masked**: a password the Agent types is written to this file (masking is ticket 26). Only actions
+made through the running daemon's `/mcp` are recorded, not `gui-ssh act`.
+
+- When the file reaches about 10 MiB it is renamed to `actions.jsonl.1` (replacing the previous one) and a new
+  file starts, so at most two files exist.
+- A separate thread writes the file, so a slow disk never delays the Agent. If it falls behind, the oldest
+  unwritten events are dropped and a line `{"ts":...,"kind":"lagged","skipped":N}` records how many.
+- If the file cannot be written, the daemon logs a warning per failed write and keeps serving.
+
+```sh
+gui-ssh log             # last 20 actions, one per line, oldest first
+gui-ssh log -n 100      # last 100, reaching into actions.jsonl.1 if needed
+gui-ssh log --follow    # then keep printing new actions (survives rotation); Ctrl-C to stop
+```
+
+Run it on the Target (`ssh <target> gui-ssh log -f`). Output is `time  kind  outcome  (x, y)  label`.
+
 ## Input reliability
 
 While a Viewer holds keys or buttons it sends a keepalive every 150 ms. If the daemon hears no keepalive, key, or
