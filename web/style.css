@@ -66,6 +66,14 @@ kbd {
   border-radius: 4px;
   font: inherit;
 }
+.auth-error {
+  padding: 14px 20px;
+  background: #5a1d1d;
+  color: #ffe3e3;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.auth-error[hidden] { display: none; }
 .spacer { flex: 1; }
 .stats { color: var(--muted); font-variant-numeric: tabular-nums; }
 main {
