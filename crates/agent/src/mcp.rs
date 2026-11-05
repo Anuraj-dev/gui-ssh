@@ -1,6 +1,8 @@
 //! MCP tools named after Anthropic's computer-use actions. Coordinates are pixels in the most
 //! recent screenshot; gui-ssh maps them to the live screen.
 
+use std::future::Future;
+
 use base64::Engine;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig};
@@ -9,18 +11,25 @@ use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
 use crate::actions::{Desktop, ScrollDirection, Shot};
+use crate::settle::{Look, act_and_look, describe};
 use crate::wait::WaitSpec;
 use gui_ssh_input::Button;
 
 const INSTRUCTIONS: &str = "Drives a live Linux desktop that a human may be watching. Call screenshot first; \
-all coordinates are [x, y] pixels in the latest screenshot. Actions do not return a screenshot: take one to \
-see the result, or call wait to block until the screen reacts and get one back. If an action fails with 'human has control', the human took over in the Viewer: stop sending \
-input, keep taking screenshots, and continue only once input is accepted again.";
+all coordinates are [x, y] pixels in the latest screenshot. Every input action (clicks, drag, type, key, scroll, \
+mouse_move) returns a fresh screenshot of the same size once the screen has reacted and settled (waiting at most \
+~1.5 s, or ~0.15 s if nothing changes), so you do not need a separate screenshot call. Pass screenshot=false to \
+skip it when chaining actions (for example type, then key Return). Call wait if a slow app needs longer. If an \
+action fails with 'human has control', the human took over in the Viewer: stop sending input, keep taking \
+screenshots, and continue only once input is accepted again.";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct At {
     /// [x, y] in screenshot pixels.
     coordinate: [i64; 2],
+
+    /// Default true: return a screenshot once the screen settles. False: return text only.
+    screenshot: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -35,12 +44,18 @@ pub struct Drag {
     start_coordinate: [i64; 2],
     /// Where the drag ends, [x, y] in screenshot pixels.
     coordinate: [i64; 2],
+
+    /// Default true: return a screenshot once the screen settles. False: return text only.
+    screenshot: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Text {
     /// Text to type literally; newlines press Return.
     text: String,
+
+    /// Default true: return a screenshot once the screen settles. False: return text only.
+    screenshot: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -48,6 +63,9 @@ pub struct Keys {
     /// xdotool-style key or combo, e.g. "Return", "ctrl+s", "ctrl+shift+t", "alt+F4". Separate several
     /// with spaces to press them in sequence.
     text: String,
+
+    /// Default true: return a screenshot once the screen settles. False: return text only.
+    screenshot: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -57,6 +75,9 @@ pub struct Scroll {
     scroll_direction: ScrollDirection,
     /// Number of wheel notches (1-50).
     scroll_amount: u32,
+
+    /// Default true: return a screenshot once the screen settles. False: return text only.
+    screenshot: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -114,45 +135,69 @@ sleeps. Use it after an action instead of sleeping and taking screenshots. Works
         })
     }
 
-    #[tool(description = "Move the mouse pointer.")]
+    #[tool(description = "Move the mouse pointer. Returns a screenshot (screenshot=false to skip); the screen usually does not react, so this takes ~0.15 s.")]
     async fn mouse_move(&self, Parameters(p): Parameters<At>) -> ToolResult {
-        done(self.desktop.mouse_move(p.coordinate).await, "moved")
+        self.act(p.screenshot, "moved", self.desktop.mouse_move(p.coordinate)).await
     }
 
-    #[tool(description = "Left-click at a point.")]
+    #[tool(description = "Left-click at a point. Returns a screenshot once the screen settles; you need no separate screenshot call (screenshot=false to skip).")]
     async fn left_click(&self, Parameters(p): Parameters<At>) -> ToolResult {
-        done(self.desktop.click(Button::Left, p.coordinate, 1).await, "left-clicked")
+        self.act(p.screenshot, "left-clicked", self.desktop.click(Button::Left, p.coordinate, 1)).await
     }
 
-    #[tool(description = "Right-click at a point.")]
+    #[tool(description = "Right-click at a point. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn right_click(&self, Parameters(p): Parameters<At>) -> ToolResult {
-        done(self.desktop.click(Button::Right, p.coordinate, 1).await, "right-clicked")
+        self.act(p.screenshot, "right-clicked", self.desktop.click(Button::Right, p.coordinate, 1)).await
     }
 
-    #[tool(description = "Double-click at a point.")]
+    #[tool(description = "Double-click at a point. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn double_click(&self, Parameters(p): Parameters<At>) -> ToolResult {
-        done(self.desktop.click(Button::Left, p.coordinate, 2).await, "double-clicked")
+        self.act(p.screenshot, "double-clicked", self.desktop.click(Button::Left, p.coordinate, 2)).await
     }
 
-    #[tool(description = "Press the left button at start_coordinate, drag to coordinate, release.")]
+    #[tool(description = "Press the left button at start_coordinate, drag to coordinate, release. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn left_click_drag(&self, Parameters(p): Parameters<Drag>) -> ToolResult {
-        done(self.desktop.drag(p.start_coordinate, p.coordinate).await, "dragged")
+        self.act(p.screenshot, "dragged", self.desktop.drag(p.start_coordinate, p.coordinate)).await
     }
 
-    #[tool(name = "type", description = "Type text into the focused window using the Target's keyboard layout.")]
+    #[tool(name = "type", description = "Type text into the focused window using the Target's keyboard layout. Returns a screenshot once the screen settles; pass screenshot=false when another action follows, e.g. a key press.")]
     async fn type_text(&self, Parameters(p): Parameters<Text>) -> ToolResult {
-        done(self.desktop.type_text(&p.text).await, "typed")
+        self.act(p.screenshot, "typed", self.desktop.type_text(&p.text)).await
     }
 
-    #[tool(description = "Press a key or key combo.")]
+    #[tool(description = "Press a key or key combo. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn key(&self, Parameters(p): Parameters<Keys>) -> ToolResult {
-        done(self.desktop.key(&p.text).await, "pressed")
+        self.act(p.screenshot, "pressed", self.desktop.key(&p.text)).await
     }
 
-    #[tool(description = "Scroll the mouse wheel over a point.")]
+    #[tool(description = "Scroll the mouse wheel over a point. Returns a screenshot once the screen settles (screenshot=false to skip).")]
     async fn scroll(&self, Parameters(p): Parameters<Scroll>) -> ToolResult {
-        done(self.desktop.scroll(p.coordinate, p.scroll_direction, p.scroll_amount).await, "scrolled")
+        self.act(p.screenshot, "scrolled", self.desktop.scroll(p.coordinate, p.scroll_direction, p.scroll_amount)).await
     }
+}
+
+impl AgentSurface {
+    /// Runs an input action; unless `screenshot` is false, also returns the settled screen. A
+    /// refused action returns its error text at once, with no screenshot.
+    async fn act(&self, screenshot: Option<bool>, what: &str, action: impl Future<Output = anyhow::Result<()>>) -> ToolResult {
+        let look = wants_screenshot(screenshot);
+        let desktop = &self.desktop;
+        let result = act_and_look(look, || desktop.baseline(), action, |base| desktop.settled(base)).await;
+        Ok(match result {
+            Err(e) => failed(e),
+            Ok(Look::Skipped) => CallToolResult::success(vec![ContentBlock::text(what)]),
+            Ok(Look::Shot(settled)) => shot_result(&settled.shot, &describe(what, &settled)),
+            Ok(Look::Failed(e)) => {
+                tracing::info!("screenshot after {what} failed: {e:#}");
+                CallToolResult::success(vec![ContentBlock::text(format!("{what}; screenshot failed: {e:#}"))])
+            }
+        })
+    }
+}
+
+/// The `screenshot` argument of input tools: on unless the Agent says otherwise.
+fn wants_screenshot(arg: Option<bool>) -> bool {
+    arg.unwrap_or(true)
 }
 
 #[tool_handler]
@@ -163,13 +208,6 @@ impl ServerHandler for AgentSurface {
 }
 
 /// Action failures are tool errors (the Agent reads and reacts), not protocol errors.
-fn done(result: anyhow::Result<()>, what: &str) -> ToolResult {
-    Ok(match result {
-        Ok(()) => CallToolResult::success(vec![ContentBlock::text(what)]),
-        Err(e) => failed(e),
-    })
-}
-
 fn image(result: anyhow::Result<Shot>, what: &str) -> ToolResult {
     Ok(match result {
         Ok(shot) => shot_result(&shot, &format!("{what}: {}x{} pixels", shot.size.width, shot.size.height)),
@@ -187,4 +225,20 @@ fn shot_result(shot: &Shot, text: &str) -> CallToolResult {
 fn failed(e: anyhow::Error) -> CallToolResult {
     tracing::info!("agent action refused or failed: {e:#}");
     CallToolResult::error(vec![ContentBlock::text(format!("{e:#}"))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn screenshot_defaults_to_on() {
+        let at: At = serde_json::from_value(json!({"coordinate": [1, 2]})).unwrap();
+        assert!(wants_screenshot(at.screenshot));
+        let off: Text = serde_json::from_value(json!({"text": "hi", "screenshot": false})).unwrap();
+        assert!(!wants_screenshot(off.screenshot));
+        let keys: Keys = serde_json::from_value(json!({"text": "Return"})).unwrap();
+        assert!(wants_screenshot(keys.screenshot));
+    }
 }

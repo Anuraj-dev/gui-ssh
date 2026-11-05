@@ -4,6 +4,7 @@ mod actions;
 mod change;
 mod events;
 mod mcp;
+mod settle;
 mod wait;
 
 pub use actions::{Desktop, ScrollDirection, Shot};
