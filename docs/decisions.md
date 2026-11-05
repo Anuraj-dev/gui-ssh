@@ -16,3 +16,6 @@ Planning decisions live in the wayfinder map (`.scratch/gui-ssh/map.md`, "Decisi
 
 ## 2026-11-05 — Release held input when a Viewer goes silent
 **Why:** a stalled link left keys autorepeating on the Target. Letters release after 500 ms (under the 600 ms repeat delay), modifiers/buttons after 2 s; only key/button/keepalive messages count as liveness, not frame acks or hover.
+
+## 2026-11-05 — Token on /ws and /mcp; static Viewer stays open
+**Why:** the loopback bind and Host/Origin guard stop other web pages but not other local users or processes on the Target (or on the operator machine, once `ssh -L` is open). One 256-bit token per Target, in `~/.config/gui-ssh/token` (0600), is the smallest gate. `/mcp` takes `Authorization: Bearer`; `/ws` takes `?token=` because browsers cannot set WebSocket headers. The Viewer receives it as a URL fragment (never sent to a server), keeps it in `sessionStorage`, and strips the fragment. Compared in constant time; a malformed file is an error, never silently regenerated. A failed WebSocket handshake hides its status from the page, so the Viewer asks `/ws` over plain HTTP: 401 means stop retrying and show "Not authorized". Rejected: token in a cookie (needs a login page), regenerating per start (breaks every saved `claude mcp add`).

@@ -1,5 +1,6 @@
 // The Viewer: draws the Target's live frames and forwards human input over one WebSocket.
 
+import { NOT_AUTHORIZED, isRejected, loadToken, wsUrl } from "./auth.js";
 import { captureInput } from "./input.js";
 import type { ClientMsg, Holder, ServerMsg } from "./protocol.js";
 import { Stats } from "./stats.js";
@@ -11,11 +12,13 @@ const takeover = document.querySelector<HTMLElement>("#takeover")!;
 const takeoverTitle = document.querySelector<HTMLElement>("#takeover-title")!;
 const handBackButton = document.querySelector<HTMLButtonElement>("#hand-back")!;
 const statsEl = document.querySelector<HTMLElement>("#stats")!;
+const authError = document.querySelector<HTMLElement>("#auth-error")!;
 
 const stats = new Stats();
 (window as unknown as { guiSsh: { stats: Stats } }).guiSsh = { stats };
 
 let socket: WebSocket | undefined;
+const token = loadToken({ location, storage: sessionStorage, history });
 
 function send(msg: ClientMsg): void {
   if (socket?.readyState !== WebSocket.OPEN) return;
@@ -47,8 +50,17 @@ function handBack(): void {
   canvas.blur();
 }
 
+function notAuthorized(): void {
+  authError.textContent = NOT_AUTHORIZED;
+  authError.hidden = false;
+  driver.textContent = "Not authorized";
+  document.title = "Not authorized · gui-ssh";
+}
+
 function connect(): void {
-  const ws = new WebSocket(`ws://${location.host}/ws`);
+  if (token === undefined) return notAuthorized();
+  const url = wsUrl(location.host, token);
+  const ws = new WebSocket(url);
   ws.binaryType = "blob";
   socket = ws;
   // Each frame header is followed by exactly one binary JPEG message.
@@ -73,8 +85,12 @@ function connect(): void {
     stats.frameDrawn(frame?.after_input);
     ws.send(JSON.stringify({ type: "ack" } satisfies ClientMsg));
   };
-  ws.onclose = () => {
+  let opened = false;
+  ws.onopen = () => (opened = true);
+  ws.onclose = async () => {
     showControl(undefined);
+    // A socket that never opened may have been refused for its token: retrying would not help.
+    if (!opened && (await isRejected(url))) return notAuthorized();
     setTimeout(connect, 1000);
   };
 }

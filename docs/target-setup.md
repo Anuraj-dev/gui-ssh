@@ -44,17 +44,36 @@ systemctl --user stop gui-ssh        # stop (closes the portal session)
 
 From a plain SSH shell instead, set `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus`.
 
-The daemon listens on `127.0.0.1:7878` only (`--port` to change). It has no authentication: reach it through SSH.
+The daemon listens on `127.0.0.1:7878` only (`--port` to change). Reach it through SSH. `/ws` and `/mcp` also
+need a token (below); the static Viewer files do not.
+
+## Token
+
+`gui-ssh serve` loads `${XDG_CONFIG_HOME:-$HOME/.config}/gui-ssh/token` at startup, creating it if missing (32
+random bytes as 64 lowercase hex characters, file mode 0600, directory 0700). It is never regenerated when
+present; delete the file and restart `serve` to rotate it. The log names the path, never the token.
+
+```sh
+gui-ssh token        # prints the token (creating the file if missing), nothing else on stdout
+```
+
+- `/mcp` requires the header `Authorization: Bearer <token>`.
+- `/ws` requires the query `?token=<token>` (a browser cannot set headers on a WebSocket). The check runs before
+  the upgrade and answers 401. The Host/Origin guard still applies on top.
+- A malformed token file stops `serve` and `token` with an error instead of being replaced.
 
 On the operator machine:
 
 ```sh
 ssh -N -L 7878:127.0.0.1:7878 <target>
+TOKEN=$(ssh <target> '~/.local/bin/gui-ssh token')   # or the path of your binary
 ```
 
-- **Viewer**: open `http://localhost:7878/` in Chrome.
-- **Agent**: Claude Code MCP server `{"type": "http", "url": "http://localhost:7878/mcp"}`, for example
-  `claude mcp add --transport http gui-ssh http://localhost:7878/mcp`.
+- **Viewer**: open `http://localhost:7878/#token=$TOKEN` in Chrome. The page moves the token into
+  `sessionStorage` and removes the fragment from the address bar, so a reload keeps working but a new tab needs the
+  token again. Without a token, or if the daemon rejects it, the page shows "Not authorized" and stops retrying.
+- **Agent**: Claude Code MCP server with the bearer header, for example
+  `claude mcp add --transport http gui-ssh http://localhost:7878/mcp --header "Authorization: Bearer $TOKEN"`.
 
 ## Takeover
 
