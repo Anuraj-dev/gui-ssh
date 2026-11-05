@@ -10,7 +10,10 @@ export type InputMsg =
 /** Sent while keys or buttons are held, so the daemon can tell a held key from a dead link. */
 export type KeepaliveMsg = { type: "keepalive" };
 
-export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type: "take_control" } | { type: "ack"; seq: number };
+/** Text clipboard. A paste carries the local clipboard; a pull asks for the Target's selection. */
+export type ClipboardMsg = { type: "clipboard_paste"; text: string } | { type: "clipboard_pull"; after_copy: boolean };
+
+export type ClientMsg = InputMsg | KeepaliveMsg | ClipboardMsg | { type: "hand_back" } | { type: "take_control" } | { type: "ack"; seq: number };
 
 /** Who is driving, from this Viewer's point of view. */
 export type Holder = "agent" | "you" | "other_viewer";
@@ -25,7 +28,9 @@ export type ActionKind =
   | "key"
   | "scroll"
   | "screenshot"
-  | "zoom";
+  | "zoom"
+  | "clipboard_read"
+  | "clipboard_write";
 
 /** `refused`: the human has control, so the input was not sent. `failed`: any other error. */
 export type ActionOutcome = "done" | "refused" | "failed";
@@ -58,4 +63,6 @@ export type ServerMsg =
   | { type: "hello"; watch_only: boolean }
   | { type: "control"; holder: Holder }
   | ({ type: "action" } & AgentAction)
+  | { type: "clipboard"; text: string; seq: number }
+  | { type: "clipboard_error"; message: string }
   | FrameHeader;

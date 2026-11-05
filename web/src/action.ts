@@ -7,11 +7,11 @@ export const LOG_LIMIT = 50;
 
 const KINDS: readonly ActionKind[] = [
   "mouse_move", "left_click", "right_click", "double_click", "drag",
-  "type", "key", "scroll", "screenshot", "zoom",
+  "type", "key", "scroll", "screenshot", "zoom", "clipboard_read", "clipboard_write",
 ];
 const OUTCOMES: readonly ActionOutcome[] = ["done", "refused", "failed"];
 /** Looking, not acting: logged without a marker. */
-const OBSERVATIONS: readonly ActionKind[] = ["screenshot", "zoom"];
+const OBSERVATIONS: readonly ActionKind[] = ["screenshot", "zoom", "clipboard_read"];
 
 function isFraction(v: unknown): v is number {
   return typeof v === "number" && v >= 0 && v <= 1;

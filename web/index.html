@@ -16,6 +16,7 @@
       <span class="lock-label lock-label-off">Lock keyboard (F1)</span>
       <span class="lock-label lock-label-on">Keyboard locked (F1)</span>
     </button>
+    <button id="clip-pull" class="clip-pull" type="button" title="Bring the Target's clipboard text to your clipboard. Ctrl+C and Ctrl+X on the Target do this on their own.">Pull clipboard</button>
     <button id="log-toggle" class="log-toggle" type="button" aria-expanded="true" aria-controls="action-log">Agent actions <span id="log-count" class="log-count">0</span></button>
     <span id="stats" class="stats" title="Frames drawn per second, and time from your input to the first frame that follows it">– fps</span>
   </header>
@@ -23,6 +24,10 @@
     <span class="takeover-text"><strong id="takeover-title">You have control.</strong> The agent is paused until a Viewer hands back.</span>
     <button id="hand-back" type="button">Hand back to agent</button>
     <span class="takeover-hint">or hold <kbd>Esc</kbd> for 1 second</span>
+  </div>
+  <div id="clip-notice" class="clip-notice" role="status" hidden>
+    <span class="clip-text"></span>
+    <button id="clip-copy" type="button" hidden>Copy</button>
   </div>
   <div id="auth-error" class="auth-error" role="alert" hidden></div>
   <main>

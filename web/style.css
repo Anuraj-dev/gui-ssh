@@ -311,4 +311,37 @@ body[data-holder="other_viewer"] canvas { outline: 3px solid var(--human); }
 .watch-badge[hidden] { display: none; }
 body[data-watch="true"] canvas { pointer-events: none; cursor: default; }
 body[data-watch="true"] .lock-toggle,
+body[data-watch="true"] #clip-pull,
 body[data-watch="true"] .takeover { display: none; }
+
+/* Clipboard. */
+.clip-pull {
+  padding: 3px 10px;
+  border: 1px solid #343944;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.clip-pull:hover { color: var(--text); border-color: #4a505e; }
+.clip-pull:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+.clip-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  background: #1f2a3a;
+  color: var(--text);
+}
+.clip-notice[hidden] { display: none; }
+.clip-notice button {
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--agent);
+  color: #06121f;
+  font: 600 14px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+}
+.clip-notice button[hidden] { display: none; }
