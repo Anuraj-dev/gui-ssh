@@ -41,7 +41,8 @@ Previous destination, reached 2026-11-05: prototype v0 (Claude Code drives the l
 ## Roadmap (2026-11-05)
 
 v0.1 — daily driver (second machine):
-- [Triage the v0 issues Raja found](issues/14-triage-v0-issues-raja-found.md) — waiting on Raja's list
+- [Triage the v0 issues Raja found](issues/14-triage-v0-issues-raja-found.md)
+- [Keyboard lock: all input goes to the Target until F1](issues/25-viewer-keyboard-lock.md)
 - [Move input emission to a dedicated thread](issues/15-input-on-dedicated-thread.md)
 - [Token auth for the Viewer and MCP](issues/16-auth-token.md)
 - [`gui-ssh connect <host>`](issues/17-connect-command.md)
