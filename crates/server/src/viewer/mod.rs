@@ -146,7 +146,7 @@ async fn read_input(mut rx: SplitStream<WebSocket>, mut human: Human, inbound: m
                 };
                 let report = match serde_json::from_str::<ClientMsg>(&text) {
                     Ok(ClientMsg::Ack) => Some(Inbound::Ack),
-                    Ok(msg) => match human.apply(msg) {
+                    Ok(msg) => match human.apply(msg).await {
                         Ok(Some(id)) => Some(Inbound::Applied { id, seq: latest_seq(&frames) }),
                         Ok(None) => None,
                         Err(e) => {

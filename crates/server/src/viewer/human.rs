@@ -3,7 +3,7 @@
 //! only by the Viewer that holds control, so scrolling past a Viewer cannot take over by accident.
 
 use gui_ssh_control::{Control, Holder, ViewerId};
-use gui_ssh_input::{Button, Input, InputError, dom_code_to_evdev};
+use gui_ssh_input::{Button, Event, Input, InputError, dom_code_to_evdev};
 use tokio::time::Instant;
 
 use super::held::{Held, Letting};
@@ -63,20 +63,20 @@ impl Human {
     }
 
     /// A Viewer that lost control has nothing left to release: the takeover released it, and the
-    /// same key may be held by the new holder by now.
+    /// same key may be held by the new holder by now. Queues the releases without waiting (this
+    /// runs from `Drop`); they stay in order behind everything queued before.
     fn release(&self, letting: Letting) {
         if self.holds_control() {
-            for &button in &letting.buttons {
-                let _ = self.input.button(button, false);
-            }
-            for &key in &letting.keys {
-                let _ = self.input.key(key, false);
+            let buttons = letting.buttons.iter().map(|&button| Event::Button { button, pressed: false });
+            let keys = letting.keys.iter().map(|&evdev| Event::Key { evdev, pressed: false });
+            for event in buttons.chain(keys) {
+                drop(self.input.submit(&[event]));
             }
         }
     }
 
     /// Applies one input message. Returns the input `id` if an event reached the desktop.
-    pub fn apply(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
+    pub async fn apply(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
         if vouches_for_holds(&msg) {
             self.held.heard(Instant::now());
         }
@@ -85,7 +85,7 @@ impl Human {
                 self.held.clear();
                 // While the Agent drives, a stray Hand back must not let go of the keys it holds.
                 if self.control.check_agent().is_err() {
-                    self.input.release_all();
+                    let _ = self.input.release_all().await;
                     self.control.hand_back();
                     tracing::info!(viewer = self.viewer, "human handed control back to the Agent");
                 }
@@ -107,22 +107,22 @@ impl Human {
                     return Ok(None);
                 }
                 if self.control.human_input(self.viewer) {
-                    self.input.release_all();
+                    let _ = self.input.release_all().await;
                     tracing::info!(viewer = self.viewer, cause = ?msg, "human took control in the Viewer");
                 }
             }
         }
-        self.send(msg)
+        self.send(msg).await
     }
 
     fn holds_control(&self) -> bool {
         self.control.current().seen_by(self.viewer) == Holder::You
     }
 
-    fn send(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
+    async fn send(&mut self, msg: ClientMsg) -> Result<Option<u64>, InputError> {
         let id = match msg {
             ClientMsg::Move { x, y, id } => {
-                self.move_to(x, y)?;
+                self.input.submit(&self.aim(x, y)).await?;
                 id
             }
             ClientMsg::Button { button, down, x, y, id } => {
@@ -131,16 +131,19 @@ impl Human {
                 if !down && !self.held.buttons.remove(&button) {
                     return Ok(None);
                 }
-                self.move_to(x, y)?;
-                self.input.button(button, down)?;
+                // Recorded before the send so a connection that ends mid-send still releases it.
                 if down {
                     self.held.buttons.insert(button);
                 }
+                let mut events = self.aim(x, y);
+                events.push(Event::Button { button, pressed: down });
+                self.input.submit(&events).await?;
                 id
             }
             ClientMsg::Wheel { dx, dy, x, y, id } => {
-                self.move_to(x, y)?;
-                self.input.scroll(dx, dy)?;
+                let mut events = self.aim(x, y);
+                events.push(Event::Scroll { dx, dy });
+                self.input.submit(&events).await?;
                 id
             }
             ClientMsg::Key { code, down, id } => {
@@ -151,10 +154,10 @@ impl Human {
                 if !down && !self.held.keys.remove(&evdev) {
                     return Ok(None);
                 }
-                self.input.key(evdev, down)?;
                 if down {
                     self.held.keys.insert(evdev);
                 }
+                self.input.key(evdev, down).await?;
                 id
             }
             ClientMsg::HandBack | ClientMsg::Ack | ClientMsg::Keepalive => return Ok(None),
@@ -162,13 +165,15 @@ impl Human {
         Ok(Some(id))
     }
 
-    fn move_to(&self, nx: f64, ny: f64) -> Result<(), InputError> {
-        // Without a reported screen area there is nowhere to aim; buttons still press in place.
-        if let Some(screen) = self.input.screen() {
-            let (x, y) = screen.point_at(nx, ny);
-            self.input.move_to(x, y)?;
-        }
-        Ok(())
+    /// The pointer motion that puts the cursor at the Viewer's point. Without a reported screen
+    /// area there is nowhere to aim: empty, and buttons still press in place.
+    fn aim(&self, nx: f64, ny: f64) -> Vec<Event> {
+        self.input
+            .screen()
+            .map(|screen| screen.point_at(nx, ny))
+            .map(|(x, y)| Event::MoveTo { x, y })
+            .into_iter()
+            .collect()
     }
 }
 
