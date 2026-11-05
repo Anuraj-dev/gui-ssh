@@ -15,6 +15,32 @@ export type ClientMsg = InputMsg | KeepaliveMsg | { type: "hand_back" } | { type
 /** Who is driving, from this Viewer's point of view. */
 export type Holder = "agent" | "you" | "other_viewer";
 
+export type ActionKind =
+  | "mouse_move"
+  | "left_click"
+  | "right_click"
+  | "double_click"
+  | "drag"
+  | "type"
+  | "key"
+  | "scroll"
+  | "screenshot"
+  | "zoom";
+
+/** `refused`: the human has control, so the input was not sent. `failed`: any other error. */
+export type ActionOutcome = "done" | "refused" | "failed";
+
+/** One Agent action. `points` are fractions (0..1) of the whole frame; none for keys and observations. */
+export interface AgentAction {
+  kind: ActionKind;
+  outcome: ActionOutcome;
+  points: [number, number][];
+  label: string;
+  /** Daemon wall clock (ms since epoch); may disagree with this browser's clock, so ages use arrival time. */
+  at_ms: number;
+}
+
 export type ServerMsg =
   | { type: "control"; holder: Holder }
+  | ({ type: "action" } & AgentAction)
   | { type: "frame"; seq: number; width: number; height: number; after_input?: number };
