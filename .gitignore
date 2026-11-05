@@ -9,3 +9,8 @@ dist/
 bench/results/
 bench/state/
 __pycache__/
+
+# Private agent-workflow overlay (own git repo: Anuraj-dev/gui-ssh-internal)
+/internal
+/CLAUDE.md
+/AGENTS.md
