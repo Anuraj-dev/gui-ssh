@@ -57,17 +57,24 @@ v0.2 — smarter Agent:
 - [Setup-task benchmark](issues/24-setup-task-benchmark.md)
 - [Action log: mask typed secrets, log `wait`](issues/26-action-log-masking-and-wait.md) — deferred, nice to have
 
-Later, not yet ticketed: v0.3 help a friend's machine (Tailscale, then `gui-ssh share` relay with a code; watch-only mode, kill switch, session recording); v1 open source (GNOME via the same portal, Hyprland via wlroots backend, packages, rename, demo video); H.264/WebCodecs stream; phone Viewer; "tell the agent" box in the Viewer; Windows.
+v0.3 groundwork — trust and a faster link (from the latency research, `research/27-remote-latency.md`):
+- [Watch-only Viewer](issues/28-watch-only-viewer.md)
+- [Agent action audit log](issues/29-agent-action-audit-log.md)
+- Action returns a settled screenshot; pipelined, adaptive Viewer frames (PRs #20, #21, no tickets)
+- [Stream adapter never steps down on large frames](issues/30-stream-adapter-large-frames.md) — deferred with the latency work
+- [Agent feedback gaps after an action](issues/31-agent-feedback-gaps.md)
 
-Merged 2026-11-05 (PRs #7–#16): 15, 16, 17, 18, 22, 23, 25 built and resolved; 19 and 21 researched (build still open). Next up: far-link latency (research in progress), then 19 clipboard build, 20 success test, 21 a11y build, 24 benchmark.
+Later, not yet ticketed: v0.3 help a friend's machine (Tailscale, then `gui-ssh share` relay with a code; kill switch, session recording; watch-only and the audit log are done); v1 open source (GNOME via the same portal, Hyprland via wlroots backend, packages, rename, demo video); H.264/WebCodecs stream; phone Viewer; "tell the agent" box in the Viewer; Windows.
+
+Merged 2026-11-05 (PRs #7–#16): 15, 16, 17, 18, 22, 23, 25. Merged 2026-11-05 (PRs #18–#24): latency research (27), watch-only (28), audit log (29), action screenshot, pipelined/adaptive frames, clipboard (19), accessibility tools (21), benchmark harness (24). Open: 20 (Raja's week as daily driver), 14 triage, 24's first run (needs Raja's go-ahead), 31. Deferred: 26, 30, WebRTC/Tailscale transport, H.264.
 
 ## Not yet specified
 
-- Takeover polish: watch-only mode, physical-keyboard input on the Target, auto hand-back (v0 is "b for now").
+- Takeover polish: physical-keyboard input on the Target, auto hand-back (v0 is "b for now").
 - Multi-machine addressing beyond `gui-ssh connect <host>` (ticket 17).
 - Distro packages (RPM/AUR) beyond the user-level installer in ticket 18.
 - Path from personal tool to open-source release / product; YouTube demo.
-- Session recording / audit log of agent actions.
+- Session recording (video) of agent sessions.
 - Rename (gui-ssh is a working name).
 - The dropped Space Raja once saw in Google's search box was never reproduced (input thread and auth are now tickets 15, 16).
 

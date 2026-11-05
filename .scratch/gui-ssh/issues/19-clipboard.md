@@ -1,7 +1,7 @@
 # Clipboard between operator, Agent, and Target
 
 Type: research → task
-Status: built on branch feat/clipboard-sync; real-Target and Chrome gate open
+Status: resolved — merged in PR #22 (2026-11-05); verified on the real Target
 Blocked by: —
 
 ## Question
