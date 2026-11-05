@@ -4,45 +4,63 @@ The **Target** is a Linux machine running KDE Plasma 6 on Wayland (verified: Fed
 there as the logged-in user and opens one xdg-desktop-portal RemoteDesktop + ScreenCast session on the live desktop.
 Nothing needs root.
 
-## One-time setup (user level)
+## Install (user level)
 
-1. Build: `cargo build --release` in a checkout, then `cd web && npm install && npm run build` (output in
-   `web/dist`).
-2. Desktop file, so the portal can register the app id `dev.anuraj.GuiSsh`. `Exec` must be an absolute path that
-   exists, otherwise `Registry.Register` fails:
+Build in a checkout, then install from the Target:
 
-   ```ini
-   # ~/.local/share/applications/dev.anuraj.GuiSsh.desktop
-   [Desktop Entry]
-   Type=Application
-   Name=gui-ssh
-   Exec=/home/<user>/gui-ssh-build/target/release/gui-ssh
-   NoDisplay=true
-   ```
+```sh
+cargo build --release
+(cd web && npm install && npm run build)    # output in web/dist
+target/release/gui-ssh install --enable     # --web-dir <dir> if the build is elsewhere
+```
 
-3. Pre-grant remote desktop access, so starting a session shows no consent dialog:
+`install` copies the running binary and `web/dist` into place, writes the desktop file and systemd user unit, and
+runs `systemctl --user daemon-reload`. `--enable` also enables the service so it starts with the graphical session.
+It is idempotent, and restarts the service if it is running. It respects `XDG_DATA_HOME` and `XDG_CONFIG_HOME`.
 
-   ```sh
-   gdbus call --session -d org.freedesktop.impl.portal.PermissionStore \
-     -o /org/freedesktop/impl/portal/PermissionStore \
-     -m org.freedesktop.impl.portal.PermissionStore.SetPermission \
-     kde-authorized true remote-desktop dev.anuraj.GuiSsh "['yes']"
-   ```
+| Written | Path |
+|---|---|
+| Binary | `~/.local/bin/gui-ssh` |
+| Viewer | `~/.local/share/gui-ssh/web/` |
+| Desktop file | `~/.local/share/applications/dev.anuraj.GuiSsh.desktop` |
+| Unit | `~/.config/systemd/user/gui-ssh.service` |
 
-   Grant only this app id. Never grant the empty app id: that would authorize every unsandboxed process.
+The desktop file registers the portal app id `dev.anuraj.GuiSsh`; its `Exec=` is the absolute installed binary path,
+because GIO ignores a desktop file whose `Exec` is not found and the portal then rejects the app id.
+
+**Portal grant (once).** `install` checks whether the portal already authorizes remote desktop for this app id, and
+if not prints the command below but does not run it. Without the grant the portal shows a consent dialog on the
+Target at every session start, which blocks an unattended Agent. Run it once on the Target:
+
+```sh
+gdbus call --session -d org.freedesktop.impl.portal.PermissionStore \
+  -o /org/freedesktop/impl/portal/PermissionStore \
+  -m org.freedesktop.impl.portal.PermissionStore.SetPermission \
+  kde-authorized true remote-desktop dev.anuraj.GuiSsh "['yes']"
+```
+
+Grant only this app id. Never grant the empty app id: that would authorize every unsandboxed process.
+
+### Manual fallback
+
+What `install` does, by hand: write the desktop file (`[Desktop Entry]`, `Type=Application`, `Name=gui-ssh`,
+`Exec=<absolute path to gui-ssh>`, `NoDisplay=true`) and run the grant command above. A transient service replaces
+the unit:
+
+```sh
+systemd-run --user --unit=gui-ssh /abs/path/gui-ssh serve --web-dir /abs/path/web/dist
+```
 
 ## Run
 
-On the Target, as a transient user service. It inherits the session bus from the user manager:
-
 ```sh
-systemd-run --user --unit=gui-ssh /home/<user>/gui-ssh-build/target/release/gui-ssh \
-  serve --web-dir /home/<user>/gui-ssh-build/web/dist
+systemctl --user start gui-ssh       # or enable it at install time with --enable
 journalctl --user -u gui-ssh -f      # logs
 systemctl --user stop gui-ssh        # stop (closes the portal session)
 ```
 
-From a plain SSH shell instead, set `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus`.
+From a plain SSH shell, `systemctl --user` needs `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus` and
+`XDG_RUNTIME_DIR=/run/user/$UID`.
 
 The daemon listens on `127.0.0.1:7878` only (`--port` to change). Reach it through SSH. `/ws` and `/mcp` also
 need a token (below); the static Viewer files do not.
@@ -117,9 +135,15 @@ off (`sudo iw dev <device> set power_save off`, not tried here), should avoid it
 ## Undo
 
 ```sh
-systemctl --user stop gui-ssh
+gui-ssh uninstall
+```
+
+Stops and disables the service and removes the four installed paths. It keeps the auth token under
+`~/.config/gui-ssh/` and the portal grant, and prints the revoke command:
+
+```sh
 gdbus call --session -d org.freedesktop.impl.portal.PermissionStore \
   -o /org/freedesktop/impl/portal/PermissionStore \
-  -m org.freedesktop.impl.portal.PermissionStore.DeletePermission kde-authorized remote-desktop dev.anuraj.GuiSsh
-rm ~/.local/share/applications/dev.anuraj.GuiSsh.desktop
+  -m org.freedesktop.impl.portal.PermissionStore.DeletePermission \
+  kde-authorized remote-desktop dev.anuraj.GuiSsh
 ```
