@@ -19,6 +19,13 @@ pub const MAX_WAIT: Duration = Duration::from_secs(10);
 /// How long the screen must stay quiet after a change before it counts as settled, so the
 /// returned screenshot is not mid-animation.
 const SETTLE_QUIET: Duration = Duration::from_millis(150);
+/// After an action: stop waiting for a reaction after this long...
+const ACTION_GIVE_UP: Duration = Duration::from_millis(150);
+/// ...and treat the screen as settled after this much quiet (shorter than `wait`'s, because the
+/// Agent pays this on every action; a few frames at 30-60 Hz).
+const ACTION_QUIET: Duration = Duration::from_millis(80);
+/// ...and never wait longer than this for the screen to settle.
+const ACTION_CAP: Duration = Duration::from_millis(1500);
 
 /// What a wait observed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +55,11 @@ pub struct WaitSpec {
     pub until_change: bool,
     /// `[x0, y0, x1, y1]` in screenshot pixels; the whole screen if `None`.
     pub region: Option<[i64; 4]>,
+    /// Stop with [`Outcome::Unchanged`] if nothing has changed by then (at most `duration`).
+    /// Once a change is seen the wait runs on to settle, up to `duration`.
+    pub give_up: Duration,
+    /// How long the screen must stay quiet after a change to count as settled.
+    pub quiet: Duration,
 }
 
 impl WaitSpec {
@@ -58,7 +70,13 @@ impl WaitSpec {
             return Err(anyhow!("duration must be a number of seconds from 0 to {}", MAX_WAIT.as_secs()));
         }
         let duration = Duration::from_secs_f64(seconds).min(MAX_WAIT);
-        Ok(Self { duration, until_change: until_change.unwrap_or(true), region })
+        Ok(Self { duration, until_change: until_change.unwrap_or(true), region, give_up: duration, quiet: SETTLE_QUIET })
+    }
+
+    /// The short look after an Agent action: report "no change" if nothing moves within
+    /// [`ACTION_GIVE_UP`], otherwise return once the screen settles, at most [`ACTION_CAP`] in.
+    pub fn after_action() -> Self {
+        Self { duration: ACTION_CAP, until_change: true, region: None, give_up: ACTION_GIVE_UP, quiet: ACTION_QUIET }
     }
 }
 
@@ -73,44 +91,56 @@ impl Desktop {
 
 /// The wait itself, over a frame watch; returns the last frame seen and the outcome.
 pub(crate) async fn wait_frames(frames: &mut Frames, spec: WaitSpec) -> Result<(Arc<Frame>, Outcome)> {
+    let base = latest(frames, FRAME_WAIT).await?;
+    watch_change(frames, base, spec).await
+}
+
+/// Like [`wait_frames`] but judges change against `base`, which may predate the call (a frame
+/// from before an action). Frames that arrived since `base` are taken into account first.
+pub(crate) async fn watch_change(frames: &mut Frames, base: Arc<Frame>, spec: WaitSpec) -> Result<(Arc<Frame>, Outcome)> {
     let start = Instant::now();
     let deadline = start + spec.duration;
-    let base = latest(frames, FRAME_WAIT).await?;
     if !spec.until_change {
         sleep_until(deadline).await;
         let end = latest(frames, FRAME_WAIT).await?;
         return Ok((end, Outcome::Slept(spec.duration)));
     }
+    let give_up = start + spec.give_up.min(spec.duration);
     let crop = spec.region.map(|r| region_to_crop(&base, r)).transpose()?;
     let baseline = Thumb::of(&base, crop);
     let (mut last, mut last_thumb) = (base, baseline.clone());
     let mut changed_at: Option<Instant> = None;
     let mut quiet_since = start;
+    let mut pending = frames.borrow_and_update().clone();
     loop {
-        // Once changed, return when the screen has been quiet long enough; else at the deadline.
-        let wake = changed_at.map_or(deadline, |_| (quiet_since + SETTLE_QUIET).min(deadline));
+        if let Some(frame) = pending.take()
+            && frame.seq != last.seq
+        {
+            let thumb = Thumb::of(&frame, crop.filter(|_| frame.size == last.size));
+            let now = Instant::now();
+            match changed_at {
+                None if thumb.changed_from(&baseline) => {
+                    changed_at = Some(now);
+                    quiet_since = now;
+                }
+                Some(_) if thumb.active_since(&last_thumb) => quiet_since = now,
+                _ => {}
+            }
+            (last, last_thumb) = (frame, thumb);
+        }
+        // Once changed, return when the screen has been quiet long enough; else give up or hit the deadline.
+        let wake = changed_at.map_or(give_up, |_| (quiet_since + spec.quiet).min(deadline));
         tokio::select! {
             () = sleep_until(wake) => break,
             res = frames.changed() => {
                 res.map_err(|_| anyhow!("capture stopped"))?;
-                let Some(frame) = frames.borrow_and_update().clone() else { continue };
-                let thumb = Thumb::of(&frame, crop.filter(|_| frame.size == last.size));
-                let now = Instant::now();
-                match changed_at {
-                    None if thumb.changed_from(&baseline) => {
-                        changed_at = Some(now);
-                        quiet_since = now;
-                    }
-                    Some(_) if thumb.active_since(&last_thumb) => quiet_since = now,
-                    _ => {}
-                }
-                (last, last_thumb) = (frame, thumb);
+                pending = frames.borrow_and_update().clone();
             }
         }
     }
     let outcome = match changed_at {
         Some(at) => Outcome::Changed(at - start),
-        None => Outcome::Unchanged(spec.duration),
+        None => Outcome::Unchanged(spec.give_up.min(spec.duration)),
     };
     Ok((last, outcome))
 }
@@ -214,6 +244,54 @@ mod tests {
         assert_eq!(outcome, Outcome::Slept(Duration::from_millis(1500)));
         assert_eq!(t0.elapsed(), Duration::from_millis(1500));
         assert_eq!(last.seq, 2, "the screenshot shows the screen at the end");
+    }
+
+    fn after_action() -> WaitSpec {
+        WaitSpec::after_action()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_action_gives_up_when_nothing_changes() {
+        let (_tx, mut rx) = watch::channel(Some(frame(1, 255, None)));
+        let t0 = Instant::now();
+        let (_, outcome) = wait_frames(&mut rx, after_action()).await.unwrap();
+        assert_eq!(outcome, Outcome::Unchanged(ACTION_GIVE_UP));
+        assert_eq!(t0.elapsed(), ACTION_GIVE_UP);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_action_settles_a_change_past_the_give_up_time() {
+        let (tx, mut rx) = watch::channel(Some(frame(1, 255, None)));
+        // The reaction arrives at 140 ms (inside the give-up window); settling runs past it.
+        feed(tx, vec![(140, frame(2, 255, Some((50, 50, 400, 250, 30))))]);
+        let t0 = Instant::now();
+        let (last, outcome) = wait_frames(&mut rx, after_action()).await.unwrap();
+        assert_eq!(outcome, Outcome::Changed(Duration::from_millis(140)));
+        assert_eq!(last.seq, 2);
+        assert_eq!(t0.elapsed(), Duration::from_millis(140) + ACTION_QUIET);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_action_is_capped_while_the_screen_keeps_moving() {
+        let (tx, mut rx) = watch::channel(Some(frame(1, 255, None)));
+        // A frame every 50 ms, each different, so the screen never goes quiet.
+        feed(tx, (1..=60).map(|n| (n * 50, frame(n + 1, 255, Some((50, 50, 400, 250, (n * 7) as u8))))).collect());
+        let t0 = Instant::now();
+        let (_, outcome) = wait_frames(&mut rx, after_action()).await.unwrap();
+        assert_eq!(outcome, Outcome::Changed(Duration::from_millis(50)));
+        assert_eq!(t0.elapsed(), ACTION_CAP);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_change_made_before_the_look_started_counts() {
+        // The action finished (and the screen reacted) before the look began.
+        let before = frame(1, 255, None);
+        let (_tx, mut rx) = watch::channel(Some(frame(2, 255, Some((50, 50, 400, 250, 30)))));
+        let t0 = Instant::now();
+        let (last, outcome) = watch_change(&mut rx, before, after_action()).await.unwrap();
+        assert_eq!(outcome, Outcome::Changed(Duration::ZERO));
+        assert_eq!(last.seq, 2);
+        assert_eq!(t0.elapsed(), ACTION_QUIET);
     }
 
     #[tokio::test(start_paused = true)]

@@ -188,7 +188,7 @@ impl Desktop {
         Ok(self.input.move_to(x, y).await?)
     }
 
-    async fn frame(&self) -> Result<Arc<Frame>> {
+    pub(crate) async fn frame(&self) -> Result<Arc<Frame>> {
         gui_ssh_capture::latest(&mut self.frames.clone(), FRAME_WAIT).await
     }
 
