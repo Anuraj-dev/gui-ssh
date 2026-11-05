@@ -1,0 +1,31 @@
+[matrix] direct: stream
+[matrix] direct: mcp
+[matrix] direct: mcp while viewer streams
+[matrix] +50ms: proxy pid 4037697
+delay-proxy pid=4037697 :7880 -> :7878 rtt=50ms down=infMbit up=infMbit
+[matrix] +50ms: stream
+[matrix] +50ms: mcp
+[matrix] +50ms: mcp while viewer streams
+[matrix] +150ms: proxy pid 4043478
+delay-proxy pid=4043478 :7880 -> :7878 rtt=150ms down=infMbit up=infMbit
+[matrix] +150ms: stream
+[matrix] +150ms: mcp
+[matrix] +150ms: mcp while viewer streams
+[matrix] 10Mbit: proxy pid 4047893
+delay-proxy pid=4047893 :7880 -> :7878 rtt=0ms down=10Mbit up=10Mbit
+[matrix] 10Mbit: stream
+[matrix] 10Mbit: mcp
+[matrix] 10Mbit: mcp while viewer streams
+[matrix] +50ms,10Mbit: proxy pid 4051160
+delay-proxy pid=4051160 :7880 -> :7878 rtt=50ms down=10Mbit up=10Mbit
+[matrix] +50ms,10Mbit: stream
+[matrix] +50ms,10Mbit: mcp
+[matrix] +50ms,10Mbit: mcp while viewer streams
+[matrix] +150ms,10Mbit: proxy pid 4054410
+delay-proxy pid=4054410 :7880 -> :7878 rtt=150ms down=10Mbit up=10Mbit
+[matrix] +150ms,10Mbit: stream
+[matrix] +150ms,10Mbit: mcp
+[matrix] +150ms,10Mbit: mcp while viewer streams
+[matrix] direct (repeat): stream
+[matrix] direct (repeat): mcp
+[matrix] direct (repeat): mcp while viewer streams
