@@ -93,7 +93,11 @@ pub async fn run(args: Args) -> Result<()> {
                 "in ~/.ssh/config under `Host {alias}`: HostKeyAlias {alias}\nthen re-label the key you already trust for the IP:"
             )
         };
-        let name = if alias.parse::<IpAddr>().is_ok() {
+        // Printed into a sed replacement: anything but a plain word stays a placeholder.
+        let plain = alias
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        let name = if alias.parse::<IpAddr>().is_ok() || !plain {
             "<name>"
         } else {
             alias
@@ -103,7 +107,7 @@ pub async fn run(args: Args) -> Result<()> {
             "HostName is a raw IP with no HostKeyAlias: if DHCP moves the Target, ssh both misses it and re-asks to trust it",
             &format!(
                 "{block}\n\
-                 ssh-keygen -F '{}' | grep -v '^#' | sed 's/^[^ ]*/{name}/' >> ~/.ssh/known_hosts\n\
+                 ssh-keygen -F '{}' | grep -v '^[#@]' | sed 's/^[^ ]*/{name}/' >> ~/.ssh/known_hosts\n\
                  (no output means no key is trusted yet: `ssh {host}` once and compare the fingerprint first)",
                 known_hosts_name(&target)
             ),

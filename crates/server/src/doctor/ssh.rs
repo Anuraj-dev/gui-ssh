@@ -38,8 +38,9 @@ pub fn ssh_args(host: &str) -> Vec<String> {
 }
 
 /// Bounds the whole login + probe: a slow jump host or a hung remote command must not stall
-/// doctor. `kill_on_drop` ends ssh when the timeout drops the future.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// doctor. `kill_on_drop` ends ssh when the timeout drops the future. Long enough for ssh to
+/// walk several dead addresses at ConnectTimeout=10 each and still report its own error.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub async fn login_and_probe(host: &str) -> Result<Login> {
     let run = Command::new("ssh")
