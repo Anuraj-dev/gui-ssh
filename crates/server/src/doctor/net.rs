@@ -21,6 +21,9 @@ pub struct SshTarget {
     pub key_alias: Option<String>,
     /// `any`, `inet`, or `inet6`.
     pub address_family: String,
+    /// `ProxyJump` or `ProxyCommand`: ssh reaches the Target through something else, so probing
+    /// its address from here says nothing.
+    pub proxy: Option<String>,
 }
 
 impl SshTarget {
@@ -49,6 +52,7 @@ pub fn parse_ssh_g(out: &str) -> Result<SshTarget> {
     let mut port = 22;
     let mut key_alias = None;
     let mut address_family = "any".to_owned();
+    let mut proxy = None;
     for line in out.lines() {
         let Some((key, value)) = line.split_once(' ') else {
             continue;
@@ -58,6 +62,9 @@ pub fn parse_ssh_g(out: &str) -> Result<SshTarget> {
             "port" => port = value.parse().context("ssh -G printed a bad port")?,
             "hostkeyalias" if value != "none" => key_alias = Some(value.to_owned()),
             "addressfamily" => address_family = value.to_owned(),
+            "proxyjump" | "proxycommand" if value != "none" => {
+                proxy = Some(format!("{key} {value}"));
+            }
             _ => {}
         }
     }
@@ -66,6 +73,7 @@ pub fn parse_ssh_g(out: &str) -> Result<SshTarget> {
         port,
         key_alias,
         address_family,
+        proxy,
     })
 }
 
@@ -115,7 +123,9 @@ impl Reach {
     pub fn explain(&self) -> String {
         match self {
             Reach::Open => "ssh port open".into(),
-            Reach::NoRoute => "no route to host: nothing answers on the link at this address".into(),
+            Reach::NoRoute => {
+                "no route to host: nothing answers on the link at this address".into()
+            }
             Reach::Refused => "connection refused: the host is up but sshd is not listening".into(),
             Reach::Timeout => format!(
                 "no answer in {}s: a firewall drops the port, or the host is asleep",
@@ -166,7 +176,13 @@ mod tests {
         assert_eq!(plain.port, 2222);
         assert_eq!(plain.key_alias, None);
         assert!(!plain.hostname_is_ip());
+        assert_eq!(plain.proxy, None);
         assert!(parse_ssh_g("port 22\n").is_err());
+
+        let jumped = parse_ssh_g("hostname 10.0.0.5\nport 22\nproxyjump bastion\n").unwrap();
+        assert_eq!(jumped.proxy.as_deref(), Some("proxyjump bastion"));
+        let none = parse_ssh_g("hostname h\nport 22\nproxycommand none\n").unwrap();
+        assert_eq!(none.proxy, None);
     }
 
     #[test]
@@ -186,8 +202,14 @@ mod tests {
     fn connect_errors_map_to_layers() {
         use io::ErrorKind::*;
         assert_eq!(classify(&io::Error::from(HostUnreachable)), Reach::NoRoute);
-        assert_eq!(classify(&io::Error::from(NetworkUnreachable)), Reach::NoRoute);
-        assert_eq!(classify(&io::Error::from(ConnectionRefused)), Reach::Refused);
+        assert_eq!(
+            classify(&io::Error::from(NetworkUnreachable)),
+            Reach::NoRoute
+        );
+        assert_eq!(
+            classify(&io::Error::from(ConnectionRefused)),
+            Reach::Refused
+        );
         assert_eq!(classify(&io::Error::from(TimedOut)), Reach::Timeout);
     }
 

@@ -1,6 +1,7 @@
 //! Layers 3-4: a non-interactive ssh login (host key, then auth) that runs the Target probe.
 
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tokio::process::Command;
@@ -24,6 +25,10 @@ pub fn ssh_args(host: &str) -> Vec<String> {
         "BatchMode=yes",
         "-o",
         "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=3",
         "-T",
         host,
         &format!("sh -c '{}'", hostcheck::PROBE_SCRIPT),
@@ -32,14 +37,23 @@ pub fn ssh_args(host: &str) -> Vec<String> {
     .to_vec()
 }
 
+/// Bounds the whole login + probe: a slow jump host or a hung remote command must not stall
+/// doctor. `kill_on_drop` ends ssh when the timeout drops the future.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub async fn login_and_probe(host: &str) -> Result<Login> {
-    let out = Command::new("ssh")
+    let run = Command::new("ssh")
         .args(ssh_args(host))
         .stdin(Stdio::null())
         .kill_on_drop(true)
-        .output()
-        .await
-        .context("could not run `ssh`")?;
+        .output();
+    let Ok(out) = tokio::time::timeout(PROBE_TIMEOUT, run).await else {
+        return Ok(Login::Failed(format!(
+            "ssh login and Target probe did not finish in {}s",
+            PROBE_TIMEOUT.as_secs()
+        )));
+    };
+    let out = out.context("could not run `ssh`")?;
     Ok(classify(
         out.status.code(),
         &String::from_utf8_lossy(&out.stdout),
@@ -70,9 +84,10 @@ mod tests {
     #[test]
     fn probe_runs_as_one_quoted_remote_argument_without_a_tty() {
         let args = ssh_args("fedora-kde");
-        assert_eq!(args.len(), 7);
+        assert_eq!(args.len(), 11);
         assert!(args.contains(&"BatchMode=yes".to_owned()) && args.contains(&"-T".to_owned()));
-        assert!(args[6].starts_with("sh -c '") && args[6].ends_with('\''));
+        assert_eq!(args[9], "fedora-kde");
+        assert!(args[10].starts_with("sh -c '") && args[10].ends_with('\''));
     }
 
     #[test]
@@ -89,7 +104,11 @@ mod tests {
             Login::AuthDenied
         );
         assert_eq!(
-            classify(Some(255), "", "ssh: connect to host h port 22: Connection timed out\n"),
+            classify(
+                Some(255),
+                "",
+                "ssh: connect to host h port 22: Connection timed out\n"
+            ),
             Login::Failed("ssh: connect to host h port 22: Connection timed out".into())
         );
     }

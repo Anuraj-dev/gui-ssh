@@ -2,13 +2,17 @@
 //! depends on, in order (ssh config, name, link, host key and login, the Target's install and
 //! host settings), stops at the first broken one, and prints the fix. Read-only on both ends.
 
+mod link;
 mod net;
 mod ssh;
+
+use std::net::IpAddr;
 
 use anyhow::{Result, bail};
 use clap::Args as ClapArgs;
 
-use net::Reach;
+use link::Verdict;
+use net::{Reach, SshTarget};
 use ssh::Login;
 
 #[derive(ClapArgs)]
@@ -44,6 +48,19 @@ fn print_fix(fix: &str) {
     }
 }
 
+/// The name ssh files the host key under: the alias as is, else the HostName, bracketed with
+/// the port when it is not 22.
+fn known_hosts_name(t: &SshTarget) -> String {
+    match &t.key_alias {
+        Some(a) => a.clone(),
+        None if t.port != 22 => format!("[{}]:{}", t.hostname, t.port),
+        None => t.hostname.clone(),
+    }
+}
+
+const FINGERPRINT_HINT: &str = "On the Target: ssh-keygen -lf /etc/ssh/ssh_host_<type>_key.pub, \
+     with <type> the key type ssh shows (usually ed25519)";
+
 pub async fn run(args: Args) -> Result<()> {
     let host = args.host.as_str();
     if host.starts_with('-') {
@@ -64,90 +81,100 @@ pub async fn run(args: Args) -> Result<()> {
     // ssh `Host` patterns and aliases match the host part, never `user@`.
     let alias = host.rsplit('@').next().unwrap_or(host);
     if target.hostname_is_ip() && target.key_alias.is_none() {
+        let block = if alias.parse::<IpAddr>().is_ok() {
+            format!(
+                "in ~/.ssh/config, give the Target a name and use it instead of the IP:\n\
+                 Host <name>\n    HostName {}\n    HostKeyAlias <name>\n\
+                 then re-label the key you already trust for the IP (if any) under the name:",
+                target.hostname
+            )
+        } else {
+            format!(
+                "in ~/.ssh/config under `Host {alias}`: HostKeyAlias {alias}\nthen re-label the key you already trust for the IP:"
+            )
+        };
+        let name = if alias.parse::<IpAddr>().is_ok() {
+            "<name>"
+        } else {
+            alias
+        };
         out.warn(
             "config",
             "HostName is a raw IP with no HostKeyAlias: if DHCP moves the Target, ssh both misses it and re-asks to trust it",
             &format!(
-                "in ~/.ssh/config under `Host {alias}`: HostKeyAlias {alias}\n\
-                 then save the key under the alias once (keyscan also prints `#` comment lines; drop them):\n\
-                 ssh-keyscan -t ed25519 {} 2>/dev/null | grep -v '^#' | sed 's/^[^ ]*/{alias}/' >> ~/.ssh/known_hosts\n\
-                 (compare its fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the Target first)",
-                target.hostname
+                "{block}\n\
+                 ssh-keygen -F '{}' | grep -v '^#' | sed 's/^[^ ]*/{name}/' >> ~/.ssh/known_hosts\n\
+                 (no output means no key is trusted yet: `ssh {host}` once and compare the fingerprint first)",
+                known_hosts_name(&target)
             ),
         );
     }
 
-    // Layer 2: name -> addresses.
-    let addrs = match net::resolve(&target).await {
-        Ok(a) if !a.is_empty() => a,
-        Ok(_) | Err(_) => {
-            let fix = if target.hostname.ends_with(".local") {
-                "mDNS: avahi-daemon must run on the Target, and nss-mdns on this machine.\n\
-                 A stable alternative: join both machines to Tailscale and use the MagicDNS name."
-            } else {
-                "check the HostName in ~/.ssh/config, or use the Target's Tailscale name"
-            };
-            return out.fail(
-                "resolve",
-                &format!("`{}` does not resolve", target.hostname),
-                fix,
-            );
-        }
-    };
-
-    // Layer 3: each address on the ssh port.
-    let mut reachable = Vec::new();
-    let mut no_route = false;
-    for addr in &addrs {
-        if !net::family_allows(&target.address_family, addr) {
-            continue;
-        }
-        if net::unscoped_link_local(addr) {
-            out.warn(
-                "link",
-                &format!("{} is link-local without an interface: ssh may try it first and fail", addr.ip()),
-                &format!("in ~/.ssh/config under `Host {alias}`: AddressFamily inet"),
-            );
-            continue;
-        }
-        let reach = net::probe(*addr).await;
-        no_route |= reach == Reach::NoRoute;
-        if reach == Reach::Open {
-            out.ok("link", &format!("{} {}", addr.ip(), reach.explain()));
-            reachable.push(*addr);
-        } else {
-            println!("      {:<8} {} {}", "link", addr.ip(), reach.explain());
-        }
-    }
-    if reachable.is_empty() {
-        let mut fix = String::new();
-        if no_route {
-            fix.push_str(
-                "If the Target is awake and on this network, its Wi-Fi power save is the usual cause (ARP goes unanswered).\n\
-                 On the Target: sudo iw dev <wifi device> set power_save off   (then `gui-ssh install` shows the lasting fix)\n",
-            );
-        }
-        if target.hostname_is_ip() {
-            fix.push_str(&format!(
-                "{} is a fixed IP and DHCP may have moved the Target: find it with `avahi-resolve -4 -n <its-hostname>.local`,\n\
-                 then update HostName (with HostKeyAlias set, trust carries over).",
-                target.hostname
-            ));
-        } else {
-            fix.push_str("Wake the Target (any input), and check it is on the same network or on Tailscale.");
-        }
-        return out.fail("link", "no address answers on the ssh port", &fix);
-    }
-    if reachable.len() < addrs.len() && target.hostname.ends_with(".local") {
-        out.warn(
+    if let Some(proxy) = &target.proxy {
+        // The address is dialed by the jump host, not by us: layers 2-3 would only mislead.
+        out.ok(
             "link",
-            &format!("`{}` resolves to addresses that do not answer: ssh may pick a dead one", target.hostname),
-            "on the Target, restrict avahi to the LAN interface (the Target section below has the exact command)",
+            &format!("reached through `{proxy}`: name and link checks skipped"),
         );
+    } else {
+        // Layer 2: name -> addresses.
+        let addrs = match net::resolve(&target).await {
+            Ok(a) if !a.is_empty() => a,
+            Ok(_) | Err(_) => {
+                let fix = if target.hostname.ends_with(".local") {
+                    "mDNS: avahi-daemon must run on the Target, and nss-mdns on this machine.\n\
+                     A stable alternative: join both machines to Tailscale and use the MagicDNS name."
+                } else {
+                    "check the HostName in ~/.ssh/config, or use the Target's Tailscale name"
+                };
+                return out.fail(
+                    "resolve",
+                    &format!("`{}` does not resolve", target.hostname),
+                    fix,
+                );
+            }
+        };
+
+        // Layer 3: each address ssh would dial, on the ssh port.
+        let mut probed = Vec::new();
+        for addr in &addrs {
+            if !net::family_allows(&target.address_family, addr) {
+                continue;
+            }
+            if net::unscoped_link_local(addr) {
+                out.warn(
+                    "link",
+                    &format!(
+                        "{} is link-local without an interface: ssh may try it first and fail",
+                        addr.ip()
+                    ),
+                    &format!("in ~/.ssh/config under `Host {alias}`: AddressFamily inet"),
+                );
+                continue;
+            }
+            let reach = net::probe(*addr).await;
+            if reach == Reach::Open {
+                out.ok("link", &format!("{} {}", addr.ip(), reach.explain()));
+            } else {
+                println!("      {:<8} {} {}", "link", addr.ip(), reach.explain());
+            }
+            probed.push(reach);
+        }
+        match link::verdict(&probed, &target) {
+            Verdict::Unreachable { fix } => {
+                return out.fail("link", "no address answers on the ssh port", &fix);
+            }
+            Verdict::Reachable { some_dead: true } => out.warn(
+                "link",
+                &format!("`{}` resolves to addresses that do not answer: ssh may pick a dead one", target.hostname),
+                "on the Target, restrict avahi to the LAN interface (the Target section below has the exact command)",
+            ),
+            Verdict::Reachable { some_dead: false } => {}
+        }
     }
 
     // Layer 4: host key, login, and the Target's own state.
-    let key_name = target.key_alias.as_deref().unwrap_or(&target.hostname);
+    let key_name = known_hosts_name(&target);
     let report = match ssh::login_and_probe(host).await? {
         Login::Ok(r) => r,
         Login::KeyChanged => {
@@ -155,8 +182,8 @@ pub async fn run(args: Args) -> Result<()> {
                 "hostkey",
                 &format!("the key saved for `{key_name}` differs from the one presented: this may be a different machine"),
                 &format!(
-                    "Do not bypass this. On the Target, read its fingerprint: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\
-                     Only if it matches what ssh shows: ssh-keygen -R {key_name}, then `ssh {host}` once and accept."
+                    "Do not bypass this. {FINGERPRINT_HINT}.\n\
+                     Only if it matches what ssh shows: ssh-keygen -R '{key_name}', then `ssh {host}` once and accept."
                 ),
             );
         }
@@ -165,25 +192,34 @@ pub async fn run(args: Args) -> Result<()> {
                 "hostkey",
                 &format!("no saved host key for `{key_name}`"),
                 &format!(
-                    "run `ssh {host}` once interactively and accept the key only if its fingerprint matches\n\
-                     `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the Target."
+                    "run `ssh {host}` once interactively and accept the key only if its fingerprint matches.\n\
+                     {FINGERPRINT_HINT}."
                 ),
             );
         }
         Login::AuthDenied => {
             return out.fail(
                 "login",
-                "the Target refused this machine's keys",
+                "no key was accepted in a non-interactive login",
                 &format!(
-                    "check IdentityFile for `Host {alias}` and that its .pub is in ~/.ssh/authorized_keys on the Target"
+                    "check IdentityFile for `Host {alias}` and that its .pub is in ~/.ssh/authorized_keys on the Target.\n\
+                     A passphrase key must be loaded first: ssh-add <IdentityFile>. Password-only logins cannot work\n\
+                     unattended; install a key with `ssh-copy-id {host}`."
                 ),
             );
         }
         Login::Failed(msg) => {
-            return out.fail("login", &msg, &format!("run `ssh -v {host} true` to see where it stops"));
+            return out.fail(
+                "login",
+                &msg,
+                &format!("run `ssh -v {host} true` to see where it stops"),
+            );
         }
     };
-    out.ok("login", &format!("host key verified for `{key_name}`, non-interactive login works"));
+    out.ok(
+        "login",
+        &format!("host key verified for `{key_name}`, non-interactive login works"),
+    );
 
     match (report.bin, report.unit) {
         (Some(true), Some(true)) => out.ok(
@@ -214,4 +250,25 @@ pub async fn run(args: Args) -> Result<()> {
         }
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_hosts_name_follows_ssh() {
+        let mut t = SshTarget {
+            hostname: "192.168.0.107".into(),
+            port: 22,
+            key_alias: None,
+            address_family: "any".into(),
+            proxy: None,
+        };
+        assert_eq!(known_hosts_name(&t), "192.168.0.107");
+        t.port = 2222;
+        assert_eq!(known_hosts_name(&t), "[192.168.0.107]:2222");
+        t.key_alias = Some("fedora-kde".into());
+        assert_eq!(known_hosts_name(&t), "fedora-kde");
+    }
 }

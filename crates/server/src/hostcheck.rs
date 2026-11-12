@@ -20,7 +20,8 @@ echo active=$(systemctl --user is-active gui-ssh.service 2>/dev/null); \
 if systemctl is-active -q sshd.service 2>/dev/null || systemctl is-active -q ssh.service 2>/dev/null; \
 then echo sshd=active; else echo sshd=inactive; fi; \
 echo avahi=$(systemctl is-active avahi-daemon.service 2>/dev/null); \
-echo avahi_allow=$(grep -E \"^allow-interfaces=\" /etc/avahi/avahi-daemon.conf 2>/dev/null | cut -d= -f2); \
+grep -Eq \"^[[:space:]]*(allow|deny)-interfaces[[:space:]]*=[[:space:]]*[^[:space:]]\" /etc/avahi/avahi-daemon.conf 2>/dev/null \
+&& echo avahi_restricted=yes; \
 for i in /sys/class/net/docker* /sys/class/net/br-* /sys/class/net/virbr* /sys/class/net/podman*; do \
 [ -e \"$i\" ] && echo bridges=yes && break; done; \
 set -- $(ip route show default 2>/dev/null); [ \"$4\" = dev ] && echo lan=$5; \
@@ -38,8 +39,9 @@ pub struct Report {
     pub active: Option<String>,
     pub sshd: Option<bool>,
     pub avahi_active: bool,
-    /// avahi's `allow-interfaces=` value; empty means it publishes every interface.
-    pub avahi_allow: String,
+    /// avahi has an `allow-interfaces` or `deny-interfaces` list; without one it publishes every
+    /// interface.
+    pub avahi_restricted: bool,
     pub bridges: bool,
     /// Interface of the default route.
     pub lan: Option<String>,
@@ -73,14 +75,15 @@ impl Wifi {
 impl Report {
     /// avahi answers `<host>.local` with container bridge addresses too.
     pub fn avahi_leaks_bridges(&self) -> bool {
-        self.avahi_active && self.bridges && self.avahi_allow.is_empty()
+        self.avahi_active && self.bridges && !self.avahi_restricted
     }
 
     pub fn avahi_fix(&self) -> String {
         let lan = self.lan.as_deref().unwrap_or("<LAN interface>");
         format!(
-            "sudo sed -i 's/^#\\?allow-interfaces=.*/allow-interfaces={lan}/' /etc/avahi/avahi-daemon.conf\n\
-             sudo systemctl restart avahi-daemon"
+            "sudo sed -i 's/^#\\?[[:space:]]*allow-interfaces[[:space:]]*=.*/allow-interfaces={lan}/' /etc/avahi/avahi-daemon.conf\n\
+             sudo systemctl restart avahi-daemon\n\
+             ({lan} carries the default route; if that is a VPN, use the interface on the shared LAN instead)"
         )
     }
 
@@ -133,7 +136,7 @@ pub fn parse(stdout: &str) -> Report {
             "active" if !value.is_empty() => r.active = Some(value.to_owned()),
             "sshd" => r.sshd = Some(value == "active"),
             "avahi" => r.avahi_active = value == "active",
-            "avahi_allow" => r.avahi_allow = value.to_owned(),
+            "avahi_restricted" => r.avahi_restricted = value == "yes",
             "bridges" => r.bridges = value == "yes",
             "lan" if safe_token(value) => r.lan = Some(value.to_owned()),
             "wifi" => {
@@ -176,7 +179,7 @@ mod tests {
     use super::*;
 
     const FEDORA: &str = "bin=yes\nunit=yes\nactive=inactive\nsshd=active\navahi=active\n\
-        avahi_allow=\nbridges=yes\nlan=wlo1\n\
+        bridges=yes\nlan=wlo1\n\
         wifi=wlo1 0b7c4a6e-1f2d-4c1e-9a7b-2f1e3d4c5b6a default\n";
 
     #[test]
@@ -201,12 +204,12 @@ mod tests {
 
     #[test]
     fn a_fixed_host_has_no_warnings() {
-        let fixed = FEDORA
-            .replace("avahi_allow=", "avahi_allow=wlo1")
-            .replace(" default\n", " disable\n");
+        let fixed = format!("{FEDORA}avahi_restricted=yes\n").replace(" default\n", " disable\n");
         assert!(parse(&fixed).warnings().is_empty());
         // No bridges: avahi publishing everything is harmless.
-        let plain = FEDORA.replace("bridges=yes\n", "").replace(" default\n", " disable\n");
+        let plain = FEDORA
+            .replace("bridges=yes\n", "")
+            .replace(" default\n", " disable\n");
         assert!(parse(&plain).warnings().is_empty());
     }
 
