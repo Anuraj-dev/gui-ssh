@@ -58,6 +58,7 @@ pub fn install(web_dir: &Path, enable: bool) -> Result<()> {
         Grant::Missing => print_grant_missing(None),
         Grant::Unknown(why) => print_grant_missing(Some(&why)),
     }
+    print_host_checks();
     println!(
         "\nstart:  systemctl --user start gui-ssh\nlogs:   journalctl --user -u gui-ssh -f{}",
         if enable {
@@ -82,6 +83,26 @@ fn print_grant_missing(unknown: Option<&str>) {
          every unsandboxed process.",
         grant::set_command()
     );
+}
+
+/// Settings outside gui-ssh that keep the Target reachable. Read-only: fixes need root, so they
+/// are printed for the user to run.
+fn print_host_checks() {
+    let report = match crate::hostcheck::run_local() {
+        Ok(r) => r,
+        Err(e) => {
+            println!("\nhost checks   could not run ({e:#})");
+            return;
+        }
+    };
+    let warnings = report.warnings();
+    if warnings.is_empty() {
+        println!("host checks   ok (sshd, Wi-Fi power save, avahi)");
+        return;
+    }
+    for (problem, fix) in warnings {
+        println!("\nhost check    {problem}\n{fix}");
+    }
 }
 
 pub fn uninstall() -> Result<()> {

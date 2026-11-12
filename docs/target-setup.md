@@ -137,6 +137,37 @@ gui-ssh connect <ssh-host> [--local-port 7878] [--remote-port 7878] [--no-open] 
 
 The token appears only in the printed Viewer URL and `claude` command.
 
+## When the Target cannot be reached: `gui-ssh doctor`
+
+```sh
+gui-ssh doctor <ssh-host>
+```
+
+Run on the operator's machine. It checks, in order, what `connect` depends on and stops at the first broken layer
+with the fix: the effective ssh config (`ssh -G`), name resolution, the ssh port on **every** resolved address,
+host key and non-interactive login (`BatchMode`), then on the Target the install, `gui-ssh.service`, and the host
+settings below. It changes nothing on either machine. Exit 0 means `connect` should work (warnings included). A
+failed `connect` ssh call points here.
+
+Address the Target by key, not by IP. DHCP moves machines; with `HostKeyAlias`, trust follows the key, so a new
+address never re-prompts:
+
+```
+Host fedora-kde
+    HostName 192.168.0.107        # or a Tailscale name; .local only once avahi is fixed (below)
+    HostKeyAlias fedora-kde
+    AddressFamily inet            # skip unscoped link-local IPv6 answers from mDNS
+```
+
+Host settings that have made a working Target unreachable. `gui-ssh install` and `doctor` both check them and
+print the root-only fix; neither runs it:
+
+- **Wi-Fi power save** drops unicast and ARP replies: "No route to host" while mDNS still answers. Persist with
+  `nmcli connection modify <uuid> 802-11-wireless.powersave 2`; apply now with `iw dev <dev> set power_save off`.
+- **avahi publishing container bridges** (Docker, podman, libvirt): `<host>.local` can resolve to e.g.
+  `172.27.0.1`. Set `allow-interfaces=<LAN interface>` in `/etc/avahi/avahi-daemon.conf`.
+- **sshd** not running.
+
 ## Takeover
 
 A click or key press in a Viewer gives that Viewer control, from the Agent or from another Viewer (last press

@@ -47,7 +47,9 @@ fn interpret(host: &str, code: Option<i32>, stdout: &str, stderr: &str) -> Resul
     let stderr = stderr.trim();
     match code {
         Some(0) => parse_token(stdout),
-        Some(255) => bail!("ssh to {host} failed: {stderr}"),
+        Some(255) => bail!(
+            "ssh to {host} failed: {stderr}\nrun `gui-ssh doctor {host}` to see which layer is broken and how to fix it"
+        ),
         // `systemctl` exits 5 when the unit does not exist.
         Some(5) => unit_missing(host),
         Some(_) if stderr.contains(SERVICE) && stderr.contains("not found") => unit_missing(host),
@@ -137,6 +139,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(ssh.contains("ssh to h failed") && ssh.contains("Connection refused"));
+        assert!(ssh.contains("gui-ssh doctor h"), "{ssh}");
         let unit = interpret(
             "h",
             Some(5),

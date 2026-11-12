@@ -4,7 +4,9 @@ mod act;
 mod audit;
 mod auth;
 mod connect;
+mod doctor;
 mod guard;
+mod hostcheck;
 mod install;
 mod serve;
 mod session;
@@ -65,6 +67,9 @@ enum Command {
     Log(audit::LogArgs),
     /// Run on your machine: start the daemon on a Target over ssh, forward its port, open the Viewer.
     Connect(connect::Args),
+    /// Run on your machine: check each layer `connect` needs (ssh config, name, link, host key,
+    /// login, the Target's install and network settings) and print the fix for the first broken one.
+    Doctor(doctor::Args),
 }
 
 #[tokio::main]
@@ -90,5 +95,6 @@ async fn main() -> Result<()> {
         Command::Uninstall => install::uninstall(),
         Command::Log(args) => audit::show(args).await,
         Command::Connect(args) => connect::run(args).await,
+        Command::Doctor(args) => doctor::run(args).await,
     }
 }
