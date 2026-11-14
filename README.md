@@ -110,3 +110,7 @@ gui-ssh doctor <ssh-host>
 - [Target setup and running](docs/target-setup.md): install details, tokens, connecting, takeover, keyboard lock, clipboard, accessibility tools, the audit log and uninstalling.
 - [Architecture decisions](docs/adr/): one daemon on the live KDE session, and per-OS backends behind one Agent surface.
 - [Domain language](CONTEXT.md): what the Target, Viewer, Agent, Takeover, daemon and Tunnel mean in this project.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
